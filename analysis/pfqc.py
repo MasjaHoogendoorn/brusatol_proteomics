@@ -1,0 +1,366 @@
+"""Shared helpers for the ProteoFlux downstream QC audit.
+
+Scope: load the existing ProteoFlux outputs, check they are mutually consistent,
+and derive *evidence* annotations. This module never recomputes a ProteoFlux
+statistic and never writes to an input file.
+
+Field semantics follow the ProteoFlux docs (docs/RESULTS.md, v1.10.4):
+
+  X                      normalized log2, imputed where configured
+  layers['normalized']   after normalization, BEFORE imputation
+  layers['raw']          filtered/censored, rolled-up, linear
+  layers['qvalue']       identification confidence, NOT differential significance
+  layers['spectral_counts'] distinct positive-signal precursor counts
+  varm[...]              features x contrasts, ordered by uns['contrast_names']
+
+The imputation mask is derived the way the docs prescribe: there is no exported
+mask layer, so a cell is an analysis fill where `normalized` is NaN and `X` is
+finite.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import platform
+import warnings
+import sys
+from pathlib import Path
+
+import anndata as ad
+import numpy as np
+import pandas as pd
+import yaml
+
+TIER_ORDER = ["not_significant", "full", "weak", "imputation_only"]
+
+
+# --------------------------------------------------------------------------- #
+# configuration
+# --------------------------------------------------------------------------- #
+def load_config(path: str | Path = None) -> dict:
+    """Read config.yaml and resolve every path relative to the analysis dir."""
+    here = Path(__file__).resolve().parent
+    cfg_path = Path(path).resolve() if path else here / "config.yaml"
+    cfg = yaml.safe_load(cfg_path.read_text())
+
+    def _res(p: str) -> Path:
+        q = Path(p)
+        return q if q.is_absolute() else (cfg_path.parent / q).resolve()
+
+    cfg["inputs"] = {k: _res(v) for k, v in cfg["inputs"].items()}
+    cfg["output_dir"] = _res(cfg["output_dir"])
+    cfg["_config_path"] = cfg_path
+    return cfg
+
+
+def ensure_outdir(cfg: dict, sub: str = "") -> Path:
+    d = cfg["output_dir"] / sub if sub else cfg["output_dir"]
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+# --------------------------------------------------------------------------- #
+# loading
+# --------------------------------------------------------------------------- #
+def load_h5ad(cfg: dict) -> ad.AnnData:
+    return ad.read_h5ad(cfg["inputs"]["h5ad"])
+
+
+def load_summary_sheet(cfg: dict, adata: ad.AnnData | None = None) -> pd.DataFrame:
+    """Read the workbook 'Summary' sheet.
+
+    The sheet's row order does NOT match ``adata.var_names``, so when `adata` is
+    given the frame is reindexed onto the h5ad feature order. Aligning these two
+    by position silently mismatches every protein.
+    """
+    df = pd.read_excel(cfg["inputs"]["xlsx"], sheet_name="Summary")
+    df["UNIPROT_AC"] = df["UNIPROT_AC"].astype(str)
+    if adata is not None:
+        ids = pd.Index(adata.var_names.astype(str))
+        missing = ids.difference(pd.Index(df["UNIPROT_AC"]))
+        if len(missing):
+            raise ValueError(f"{len(missing)} h5ad features absent from the Summary sheet")
+        df = df.set_index("UNIPROT_AC").loc[ids].reset_index()
+    return df
+
+
+def contrast_index(adata: ad.AnnData) -> dict[str, int]:
+    """Map contrast name -> column index in every ``varm`` array."""
+    return {str(c): i for i, c in enumerate(adata.uns["contrast_names"])}
+
+
+# --------------------------------------------------------------------------- #
+# evidence derivation
+# --------------------------------------------------------------------------- #
+def matrices(adata: ad.AnnData) -> dict[str, np.ndarray]:
+    out = {"X": np.asarray(adata.X, dtype=float)}
+    for k in ("raw", "normalized", "lognorm", "qvalue", "spectral_counts", "centered"):
+        if k in adata.layers:
+            out[k] = np.asarray(adata.layers[k], dtype=float)
+    return out
+
+
+def imputation_mask(adata: ad.AnnData) -> np.ndarray:
+    """Cells filled for the analysis matrix: `normalized` NaN and `X` finite."""
+    m = matrices(adata)
+    if "normalized" not in m:
+        raise ValueError("layers['normalized'] missing; cannot derive the imputation mask")
+    return np.isnan(m["normalized"]) & np.isfinite(m["X"])
+
+
+def observed_counts(adata: ad.AnnData, conditions: list[str]) -> pd.DataFrame:
+    """Per-condition count of non-missing RAW intensities, features x conditions."""
+    raw = matrices(adata)["raw"]
+    cond = adata.obs["CONDITION"].astype(str).to_numpy()
+    return pd.DataFrame(
+        {c: (~np.isnan(raw[cond == c])).sum(axis=0) for c in conditions},
+        index=adata.var_names.astype(str),
+    )
+
+
+def replicates_per_condition(adata: ad.AnnData, conditions: list[str]) -> dict[str, int]:
+    cond = adata.obs["CONDITION"].astype(str).to_numpy()
+    return {c: int((cond == c).sum()) for c in conditions}
+
+
+def evidence_tiers(adata: ad.AnnData, cfg: dict) -> pd.DataFrame:
+    """Per-feature, per-contrast evidence tier and the counts behind it.
+
+    `min_observed` is the SMALLER of the two per-condition observed counts, i.e.
+    the weaker side of the comparison. Tiers:
+
+      imputation_only  one side has 0 observed raw values -> fully imputed there
+      weak             the weaker side has 1..`weak_max` observed values
+      full             both sides exceed `weak_max`
+
+    Significance is taken from the ProteoFlux q-values as exported; the tier is
+    an independent evidence label and does not alter any statistic.
+    """
+    conds = cfg["conditions"]
+    obs = observed_counts(adata, conds)
+    ci = contrast_index(adata)
+    q = np.asarray(adata.varm["q_ebayes"], dtype=float)
+    lfc = np.asarray(adata.varm["log2fc"], dtype=float)
+    thr = float(cfg["qvalue_threshold"])
+    imp_max = int(cfg["evidence"]["imputation_only_max"])
+    weak_max = int(cfg["evidence"]["weak_max"])
+
+    rows = []
+    for name in cfg["contrasts"]:
+        a, b = name.split("_vs_")
+        j = ci[name]
+        oa, ob = obs[a].to_numpy(), obs[b].to_numpy()
+        lo = np.minimum(oa, ob)
+        sig = q[:, j] < thr
+        tier = np.where(lo <= imp_max, "imputation_only",
+                        np.where(lo <= weak_max, "weak", "full"))
+        tier = np.where(sig, tier, "not_significant")
+        rows.append(pd.DataFrame({
+            "feature": adata.var_names.astype(str),
+            "contrast": name,
+            f"observed_num": oa, f"observed_den": ob,
+            "min_observed": lo, "max_observed": np.maximum(oa, ob),
+            "log2fc": lfc[:, j], "qvalue": q[:, j],
+            "pvalue": np.asarray(adata.varm["p_ebayes"], dtype=float)[:, j],
+            "q_unmoderated": np.asarray(adata.varm["q_raw"], dtype=float)[:, j],
+            "se_ebayes": np.asarray(adata.varm["se_ebayes"], dtype=float)[:, j],
+            "nrsc": np.asarray(adata.varm["nrsc"], dtype=float)[:, j],
+            "nrsc_misalignment": np.asarray(adata.varm["nrsc_misalignment"], dtype=float)[:, j],
+            "significant": sig, "evidence_tier": tier,
+        }))
+    out = pd.concat(rows, ignore_index=True)
+    out["evidence_tier"] = pd.Categorical(out["evidence_tier"], TIER_ORDER, ordered=True)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# provenance
+# --------------------------------------------------------------------------- #
+def _ver(pkg: str) -> str:
+    from importlib.metadata import version, PackageNotFoundError
+    try:
+        return version(pkg)
+    except PackageNotFoundError:
+        return "?"
+
+
+def provenance(cfg: dict, adata: ad.AnnData | None = None) -> dict:
+    """Software versions and the settings ProteoFlux recorded in the h5ad."""
+    import matplotlib, scipy, sklearn
+    import openpyxl
+    info = {
+        "generated_at_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+        "config": str(cfg["_config_path"]),
+        "host": platform.node(),
+        "python": sys.version.split()[0],
+        "packages": {
+            "anndata": _ver("anndata"), "numpy": np.__version__, "pandas": pd.__version__,
+            "scipy": scipy.__version__, "scikit-learn": sklearn.__version__,
+            "matplotlib": matplotlib.__version__, "openpyxl": openpyxl.__version__,
+            "pyyaml": yaml.__version__,
+        },
+        "inputs": {k: {"path": str(v), "bytes": v.stat().st_size} for k, v in cfg["inputs"].items()},
+        "settings": {"qvalue_threshold": cfg["qvalue_threshold"], "evidence": cfg["evidence"]},
+    }
+    if adata is not None:
+        pf = dict(adata.uns.get("proteoflux", {}))
+        info["proteoflux"] = {
+            "pf_version": str(pf.get("pf_version", "?")),
+            "created_at": str(pf.get("created_at", "?")),
+            "preprocessing": _plain(adata.uns.get("preprocessing", {}), drop_bulk=True),
+            "analysis": _plain(adata.uns.get("analysis", {})),
+            "pilot_study_mode": bool(adata.uns.get("pilot_study_mode", False)),
+            "missingness_source": str(adata.uns.get("missingness_source", "?")),
+            "n_fully_imputed_cells": int(adata.uns.get("n_fully_imputed_cells", -1)),
+        }
+    return info
+
+
+def _plain(obj, drop_bulk: bool = False):
+    """Make uns payloads JSON/YAML-serialisable, dropping bulk value arrays."""
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if drop_bulk and k in ("raw_values", "distributions", "values_count"):
+                continue
+            out[k] = _plain(v, drop_bulk)
+        return out
+    if isinstance(obj, np.ndarray):
+        return obj.tolist() if obj.size <= 32 else f"<ndarray {obj.shape} {obj.dtype}>"
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.floating,)):
+        return float(obj)
+    if isinstance(obj, (np.bool_,)):
+        return bool(obj)
+    return obj
+
+
+# --------------------------------------------------------------------------- #
+# PCA / missingness diagnostics (phase 2)
+#
+# These answer a single question: how much of the apparent separation between
+# conditions is a property of measured abundance, and how much is a property of
+# which cells are missing. Nothing here recomputes a ProteoFlux statistic.
+# --------------------------------------------------------------------------- #
+def complete_case_mask(adata: ad.AnnData, samples: np.ndarray | None = None) -> np.ndarray:
+    """Features with an observed (pre-imputation) value in every included sample."""
+    norm = matrices(adata)["normalized"]
+    if samples is not None:
+        norm = norm[samples]
+    return ~np.isnan(norm).any(axis=0)
+
+
+def coverage_mask(adata: ad.AnnData, conditions: list[str], min_obs: int) -> np.ndarray:
+    """Features observed at least `min_obs` times in *every* condition."""
+    obs = observed_counts(adata, conditions)
+    return (obs[conditions] >= min_obs).all(axis=1).to_numpy()
+
+
+def permanova(dist: np.ndarray, groups: np.ndarray, n_perm: int = 9999,
+              seed: int = 0) -> tuple[float, float]:
+    """One-way PERMANOVA pseudo-F on a square distance matrix, with its
+    permutation p-value. Used instead of a parametric test because n = 15."""
+    n = len(groups)
+    d2 = np.asarray(dist, dtype=float) ** 2
+
+    def _ss(g):
+        total = d2.sum() / (2 * n)
+        within = 0.0
+        for u in np.unique(g):
+            idx = np.flatnonzero(g == u)
+            within += d2[np.ix_(idx, idx)].sum() / (2 * len(idx))
+        return total - within, within
+
+    k = len(np.unique(groups))
+    sb, sw = _ss(groups)
+    f_obs = (sb / (k - 1)) / (sw / (n - k))
+    rng = np.random.default_rng(seed)
+    hits = 0
+    for _ in range(n_perm):
+        b, w = _ss(rng.permutation(groups))
+        if (b / (k - 1)) / (w / (n - k)) >= f_obs:
+            hits += 1
+    return float(f_obs), (hits + 1) / (n_perm + 1)
+
+
+def pca_summary(mat: np.ndarray, groups: np.ndarray, missingness: np.ndarray,
+                label: str, n_perm: int = 9999, seed: int = 0) -> tuple[dict, np.ndarray]:
+    """PCA of a complete samples x features matrix, plus how much its leading
+    axis tracks per-sample missingness and how well conditions separate.
+
+    `silhouette` and the PERMANOVA are computed on the first two PCs, which is
+    what a reader looking at the published PCA plot actually sees.
+    """
+    from scipy.spatial.distance import pdist, squareform
+    from scipy.stats import pearsonr
+    from sklearn.decomposition import PCA
+    from sklearn.metrics import silhouette_score
+
+    if np.isnan(mat).any():
+        raise ValueError(f"{label}: matrix still contains NaN; PCA needs a complete matrix")
+    n_comp = min(mat.shape[0] - 1, 10)
+    pca = PCA(n_components=n_comp, svd_solver="full").fit(mat)
+    scores = pca.transform(mat)
+    r1, p1 = pearsonr(scores[:, 0], missingness)
+    r2, _ = pearsonr(scores[:, 1], missingness)
+    f_stat, p_perm = permanova(squareform(pdist(scores[:, :2])), groups,
+                               n_perm=n_perm, seed=seed)
+    return {
+        "analysis": label,
+        "n_proteins": int(mat.shape[1]),
+        "n_samples": int(mat.shape[0]),
+        "pc1_var_pct": 100 * pca.explained_variance_ratio_[0],
+        "pc2_var_pct": 100 * pca.explained_variance_ratio_[1],
+        "pc3_var_pct": 100 * pca.explained_variance_ratio_[2],
+        "r_pc1_missingness": r1,
+        "p_pc1_missingness": p1,
+        "r_pc2_missingness": r2,
+        "silhouette_condition": silhouette_score(scores[:, :2], groups),
+        "permanova_F": f_stat,
+        "permanova_p": p_perm,
+    }, scores
+
+
+def renormalise_on_common_set(adata: ad.AnnData, common: np.ndarray) -> np.ndarray:
+    """Median-equalise every sample over the SAME set of features.
+
+    ProteoFlux equalises each sample's median over that sample's own observed
+    features. When samples differ in which features they detect, the reference
+    set differs between samples and the equalisation itself becomes a function
+    of missingness. Re-normalising over one shared feature set removes that
+    particular bias; it assumes the shared set is not itself systematically
+    shifted by the treatment, which is an assumption, not a result.
+    """
+    log2_raw = np.log2(matrices(adata)["raw"])
+    offset = np.nanmedian(log2_raw[:, common], axis=1, keepdims=True)
+    return log2_raw - offset + np.nanmedian(log2_raw[:, common])
+
+
+def detection_by_abundance(adata: ad.AnnData, conditions: list[str],
+                           reference: str = "WT", n_bins: int = 10) -> pd.DataFrame:
+    """Detection rate per condition against a reference-condition abundance bin.
+
+    Abundance is estimated from the reference condition only, so the bin a
+    protein falls into is not itself a function of detection in the condition
+    being scored.
+    """
+    norm = matrices(adata)["normalized"]
+    cond = adata.obs["CONDITION"].astype(str).to_numpy()
+    with np.errstate(invalid="ignore"), warnings.catch_warnings():
+        # a feature unobserved in the whole reference condition has no mean, by design
+        warnings.simplefilter("ignore", RuntimeWarning)
+        ref = np.nanmean(norm[cond == reference], axis=0)
+    ok = np.isfinite(ref)
+    edges = np.nanquantile(ref[ok], np.linspace(0, 1, n_bins + 1))
+    rows = []
+    for i in range(n_bins):
+        hi = ref <= edges[i + 1] if i == n_bins - 1 else ref < edges[i + 1]
+        sel = ok & (ref >= edges[i]) & hi
+        if not sel.any():
+            continue
+        row = {"bin": i + 1, "ref_low": edges[i], "ref_high": edges[i + 1],
+               "ref_mid": 0.5 * (edges[i] + edges[i + 1]), "n_proteins": int(sel.sum())}
+        for c in conditions:
+            row[f"detected_pct_{c}"] = 100 * np.isfinite(norm[cond == c][:, sel]).mean()
+        rows.append(row)
+    return pd.DataFrame(rows)

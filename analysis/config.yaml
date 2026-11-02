@@ -1,0 +1,62 @@
+# Configuration for the ProteoFlux downstream QC audit (NS001 / brusatol).
+#
+# Inputs are READ-ONLY. Nothing in this workflow writes to them.
+# Paths may be absolute or relative to this file's parent directory.
+
+inputs:
+  h5ad: ../20261014-145614_NS001_proteoflux_results.h5ad
+  xlsx: ../20261014-145614_NS001_proteoflux_table.xlsx
+
+output_dir: ../results
+
+# Condition order used for every table, axis and legend.
+# WT first because it is the reference level of both primary contrasts.
+conditions: [WT, A, B]
+
+# Contrasts, written as ProteoFlux names them: "<A>_vs_<B>" means A minus B.
+contrasts: [A_vs_WT, B_vs_WT, A_vs_B]
+
+# Significance threshold applied to the ProteoFlux q-values that are already in
+# the file. These are NEVER recomputed - see README.md.
+qvalue_threshold: 0.05
+
+# Evidence tiers used to flag volcano points. "min_observed" is the smaller of
+# the two per-condition counts of non-missing RAW intensities in a contrast.
+# Note: the workbook column Observed_<A_vs_B> is the MAXIMUM of the two, which
+# overstates the weaker side, so it is deliberately not used here.
+evidence:
+  # min_observed == 0 on one side -> that side's values are entirely imputed
+  imputation_only_max: 0
+  # min_observed in 1..2 of 5 replicates -> majority of one side imputed
+  weak_max: 2
+
+figures:
+  formats: [pdf, svg, png]
+  png_dpi: 600
+  # Figure width in mm: 85 single column, 180 double. All panels here are
+  # multi-panel, so all use 180.
+  width_mm: 180
+
+  # Restrained Okabe-Ito subset (Wong 2011), drawn in the locked order
+  # black -> blue -> amber. Checked with:
+  #   python validate_palette.py "#000000,#0072B2,#E69F00" --figure-spec
+  # Two separate locked scales; each is fixed across every panel it appears in.
+  # WT is the reference condition, so it takes black.
+  condition_colors:
+    WT: "#000000"
+    A:  "#0072B2"
+    B:  "#E69F00"
+  # Evidence tier: `full` is the reference (trustworthy) class, so it takes black.
+  evidence_colors:
+    full:            "#000000"
+    weak:            "#0072B2"
+    imputation_only: "#E69F00"
+    not_significant: "#D9D9D9"
+  evidence_markers:
+    full:            "o"
+    weak:            "^"
+    imputation_only: "s"
+    not_significant: "o"
+  # Secondary (control) axis, and annotation-only emphasis colour.
+  secondary_grey: "#B3B3B3"
+  annotation_red: "#B02418"

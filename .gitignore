@@ -1,0 +1,9 @@
+# Generated outputs: entirely reproducible from analysis/ via run.sh.
+# The two authored assessments live in analysis/reports/ and are copied in.
+results/
+
+# Original ProteoFlux exports: primary data, kept on disk, too large for git.
+# Provenance (sizes, checksums, ProteoFlux settings) is recorded in
+# results/inventory/provenance.yaml, which run.sh regenerates.
+*.h5ad
+*.xlsx

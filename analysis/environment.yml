@@ -1,0 +1,19 @@
+# Environment for the ProteoFlux downstream QC audit.
+#   mamba env create -f environment.yml -n proteoflux-qc
+# Versions actually used for the committed results are recorded in
+# results/inventory/provenance.yaml.
+name: proteoflux-qc
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - anndata
+  - h5py
+  - openpyxl
+  - pandas
+  - numpy
+  - scipy
+  - scikit-learn
+  - matplotlib
+  - pyyaml
+  - pytest
+  - tabulate        # DataFrame.to_markdown in the reports
