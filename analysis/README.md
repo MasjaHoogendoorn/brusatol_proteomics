@@ -36,9 +36,11 @@ analysis/                 this workflow (inputs stay in the parent directory)
   07_proda_run.py          drives proda_fit.R: 4 analyses + optional 15 LOO refits
   08_integrate.py          -> results/proda/ integrated table, comparisons, report
   09_figures_proda.py      -> results/proda/figures/           (fig14-17)
+  10_figures_publication.py-> results/figures_publication/     (figR1-R4)
   test_integrity.py       sample alignment and data integrity (23 tests)
   test_diagnostics.py     phase-2 PCA and missingness calculations (16 tests)
   test_proda.py           phase-3 matrices, normalisation and proDA (17 tests)
+  test_figures_publication.py  plotting invariants for figR1-R4 (19 tests)
   validate_palette.py     colourblind-safety checks for the figure palette
   reports/                the two hand-authored assessments (source of truth;
                           run.sh copies them into results/)
@@ -56,6 +58,9 @@ results/                  ALL generated output - safe to delete; ./run.sh rebuil
     PCA_MISSINGNESS_REPORT.md the quantitative comparison
     *.csv                     every table behind it
     figures/                  fig08-13 + FIGURES.md
+  figures_publication/    figR1-R4, the revised publication figures
+    FIGURE_REVISION.md        before/after assessment + QC   (copied from reports/)
+    CAPTIONS.md               captions and the colour contract
   proda/                  phase 3 - missing-aware reanalysis
     PRODA_ASSESSMENT.md       the scientific conclusions     (copied from reports/)
     PRODA_REPORT.md           counts, comparisons, power, labels
@@ -171,14 +176,18 @@ Drawn to the project figure specification:
 - Series are direct-labelled next to the data, with leader lines where clouds overlap.
   No figure uses a legend box.
 
-**Colour is hierarchy, not variety.** Two locked scales from a restrained Okabe-Ito
-subset, drawn in the order black, blue, amber, each fixed across every panel it
-appears in:
+**Colour is hierarchy, not variety.** In the publication figures (`figR1`-`figR4`) hue
+means **condition and nothing else**; observation coverage, being an ordered variable,
+uses a single-hue lightness ramp with a shape backup:
 
-| Scale | Reference (black) | Blue | Amber |
-|---|---|---|---|
-| condition | WT | A | B |
-| evidence tier | `full` | `weak` | `imputation_only` |
+| Channel | Meaning | Values |
+|---|---|---|
+| hue | condition | WT black, A blue `#0072B2`, B amber `#E69F00` |
+| lightness + shape | coverage | both >=3/5 black circle, weaker 1-2/5 grey triangle, one 0/5 light square |
+
+The historical figures (`fig01`-`fig17`) predate this and reuse the condition hues for
+coverage; `config.yaml` keeps those keys marked deprecated so they still render
+identically. See `reports/FIGURE_REVISION.md`.
 
 `#D9D9D9` is the non-significant class, `#B3B3B3` is used only for the subordinate
 control axis, and `#B02418` red is reserved for annotation - threshold lines, guide
@@ -207,7 +216,8 @@ panel cannot the caption says so.
 ## Tests
 
 ```bash
-python -m pytest test_integrity.py test_diagnostics.py test_proda.py -q   # 56 tests
+python -m pytest test_integrity.py test_diagnostics.py test_proda.py \
+                 test_figures_publication.py -q                          # 75 tests
 ```
 
 `test_integrity.py` (23) covers the balanced design, replicate uniqueness, per-sample

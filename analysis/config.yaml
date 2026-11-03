@@ -46,7 +46,10 @@ figures:
     WT: "#000000"
     A:  "#0072B2"
     B:  "#E69F00"
-  # Evidence tier: `full` is the reference (trustworthy) class, so it takes black.
+  # DEPRECATED, kept so the historical figures (fig01-17) regenerate unchanged.
+  # These reused the condition hues for a different variable, which made blue mean
+  # "condition A" in one figure and "weakly observed" in another. The publication
+  # figures use `coverage_*` below instead.
   evidence_colors:
     full:            "#000000"
     weak:            "#0072B2"
@@ -57,6 +60,25 @@ figures:
     weak:            "^"
     imputation_only: "s"
     not_significant: "o"
+
+  # Observation coverage is an ORDERED variable (how many of 5 replicates were
+  # measured on the weaker side of a contrast), so it gets a single-hue lightness
+  # ramp, not distinct hues. This leaves blue and amber meaning condition and
+  # nothing else. Validated with:
+  #   python validate_palette.py "#000000,#8C8C8C,#C8C8C8" --figure-spec
+  # (worst greyscale luminance gap 0.262, worst deuteranopia dE 19.3)
+  coverage_colors:
+    both_ge3:  "#000000"   # both conditions >= 3 of 5 observed
+    weaker_12: "#8C8C8C"   # weaker condition 1-2 of 5
+    one_zero:  "#C8C8C8"   # one condition 0 of 5
+  coverage_markers:
+    both_ge3:  "o"
+    weaker_12: "^"
+    one_zero:  "s"
+  coverage_labels:
+    both_ge3:  "both conditions $\\geq$3 of 5"
+    weaker_12: "weaker condition 1-2 of 5"
+    one_zero:  "one condition 0 of 5"
   # Secondary (control) axis, and annotation-only emphasis colour.
   secondary_grey: "#B3B3B3"
   annotation_red: "#B02418"
