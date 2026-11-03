@@ -157,3 +157,55 @@ def test_statistics_present_and_not_pilot(adata):
     n = len(adata.uns["contrast_names"])
     for k in ("log2fc", "q_ebayes", "p_ebayes", "q_raw", "p_raw", "nrsc"):
         assert np.asarray(adata.varm[k]).shape == (adata.n_vars, n)
+
+
+# --------------------------------------------------------------------------- #
+# PRONE export
+# --------------------------------------------------------------------------- #
+def test_prone_tables_are_proteins_by_samples_and_preserve_raw(cfg, adata):
+    """PRONE needs proteins x samples, linear, with genuine NA kept."""
+    inten, md = pfx.prone_tables(adata, cfg)
+    raw = pfx.matrices(adata)["raw"]
+    assert inten.shape == (adata.n_vars, adata.n_obs + 3)
+    assert list(md["Column"]) == list(inten.columns[3:])
+    block = inten[md["Column"]].to_numpy(dtype=float)
+    assert np.array_equal(np.isnan(block), np.isnan(raw.T)), "missingness altered"
+    assert np.allclose(block, raw.T, equal_nan=True), "values altered"
+    assert (block[np.isfinite(block)] > 0).all(), "PRONE logs the input; needs positives"
+
+
+def test_prone_column_names_survive_r_make_names(cfg, adata):
+    """read.csv() rewrites a header starting with a digit, md$Column is untouched."""
+    _, md = pfx.prone_tables(adata, cfg)
+    for c in md["Column"]:
+        assert c[0].isalpha(), f"{c} would be rewritten by make.names()"
+        assert all(ch.isalnum() or ch == "_" for ch in c), f"{c} is not R-safe"
+    assert md["Column"].is_unique
+
+
+def test_prone_metadata_has_exactly_the_requested_columns(cfg, adata):
+    _, md = pfx.prone_tables(adata, cfg)
+    assert list(md.columns) == ["Column", "Condition"]
+    assert set(md["Condition"]) == set(cfg["conditions"])
+    assert md.groupby("Condition").size().nunique() == 1, "unbalanced design"
+
+
+def test_prone_annotation_columns_match_prone_defaults(cfg, adata):
+    """load_data() defaults are protein_column='Protein.IDs', gene_column='Gene.Names'."""
+    inten, _ = pfx.prone_tables(adata, cfg)
+    assert list(inten.columns[:3]) == ["Protein.IDs", "Gene.Names", "Protein.Description"]
+    assert inten["Protein.IDs"].is_unique
+    assert (inten["Protein.IDs"].str.len() > 0).all()
+    assert list(inten["Protein.IDs"]) == list(adata.var_names.astype(str))
+
+
+def test_prone_export_uses_the_unnormalised_layer(cfg, adata):
+    """It must be `raw`, not `normalized` and not the imputed `X`."""
+    inten, md = pfx.prone_tables(adata, cfg)
+    block = inten[md["Column"]].to_numpy(dtype=float)
+    m = pfx.matrices(adata)
+    assert np.allclose(block, m["raw"].T, equal_nan=True)
+    # per-run medians still differ, i.e. no median equalisation has been applied
+    with np.errstate(invalid="ignore"):
+        med = np.nanmedian(np.log2(block), axis=0)
+    assert np.ptp(med) > 1.0, "looks median-equalised; wrong layer exported"

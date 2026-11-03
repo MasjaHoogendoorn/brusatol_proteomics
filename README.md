@@ -20,6 +20,7 @@ inputs ─► 1 validate + QC ─► 2 preprocessing ─► 3 differential ─�
 | 2 | `02_preprocessing.py` | How much do effects depend on the normalisation reference, and how much of the WT/A/B separation is a property of missingness? | `results/preprocessing`, `results/differential/input` |
 | 3 | `03_differential.py` + `proda_fit.R` | Which differences survive a model that treats missing values as unknown? | `results/differential` |
 | 4 | `04_figures.py` | — | `results/figures/{main,supplementary}` |
+| 5 | `05_export_prone.py` | Hand-off: the unprocessed intensities for the external PRONE normalisation benchmark. | `results/prone_export` |
 
 Two modules hold everything reusable: **`pfx.py`** (loading, alignment, every scientific
 calculation) and **`pfxfig.py`** (one style, one palette, all ten figures). The stage
@@ -44,8 +45,8 @@ PRODA_LOO=1 ./run.sh            # tests, then all four stages (~20 min, mostly p
 On SciCore: `sbatch analysis/submit_hpc.sbatch`. Point it at a different dataset by
 editing `analysis/config.yaml`, or pass another config: `./run.sh my_config.yaml`.
 
-Tests alone: `python -m pytest tests -q` (56 checks on data alignment, scientific
-calculations and plotting categories).
+Tests alone: `python -m pytest tests -q` (63 checks on data alignment, scientific
+calculations, plotting categories and the PRONE export).
 
 `results/validation/provenance.yaml` records interpreter and package versions, input
 file sizes, thresholds, and the ProteoFlux settings read out of the h5ad.
@@ -121,6 +122,7 @@ and it determines how every A fold change should be read.
 analysis/
   pfx.py pfxfig.py                 the two reusable modules
   01_validate_qc.py 02_preprocessing.py 03_differential.py 04_figures.py
+  05_export_prone.py               hand-off for the external PRONE tool
   proda_fit.R                      one proDA fit, all three contrasts
   config.yaml run.sh submit_hpc.sbatch environment.yml environment-r.yml
   tests/                           test_data.py test_stats.py test_figures.py

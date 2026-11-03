@@ -368,3 +368,52 @@ def detection_by_abundance(adata: ad.AnnData, conditions: list[str],
             row[f"detected_pct_{c}"] = 100 * np.isfinite(norm[cond == c][:, sel]).mean()
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+# --------------------------------------------------------------------------- #
+# Export for PRONE (Bioconductor), which evaluates normalisation methods
+#
+# PRONE's load_data() expects proteins x samples, takes the sample columns by the
+# names listed in md$Column, replaces 0 with NA, and applies log2() itself. The
+# input must therefore be LINEAR, un-normalised and un-imputed, which is exactly
+# what layers['raw'] is.
+#
+# Sample columns are renamed with an "S" prefix because R's read.csv() runs
+# make.names() on the header by default, which turns "001_NS001_B26" into
+# "X001_NS001_B26" while the same string inside md$Column is left alone. The
+# resulting mismatch breaks data[, md$Column]. Prefixing keeps the identifier
+# traceable (strip the S) and stable under make.names().
+# --------------------------------------------------------------------------- #
+def prone_sample_name(run: str) -> str:
+    """ProteoFlux run id -> an identifier R will not rewrite."""
+    return "S" + str(run)
+
+
+def prone_tables(adata: ad.AnnData, cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return (protein intensities, sample metadata) in PRONE's input format.
+
+    Intensities are `layers['raw']` transposed to proteins x samples, linear,
+    with genuine missing measurements left as NaN. Nothing is normalised,
+    imputed, filtered or reordered.
+    """
+    raw = matrices(adata)["raw"]
+    runs = [str(s) for s in adata.obs_names.astype(str)]
+    cols = [prone_sample_name(r) for r in runs]
+    if len(set(cols)) != len(cols):
+        raise ValueError("sample names are not unique after prefixing")
+
+    ids = adata.var_names.astype(str)
+    if not pd.Index(ids).is_unique:
+        raise ValueError("protein group ids are not unique")
+
+    intensities = pd.DataFrame(raw.T, columns=cols)
+    intensities.insert(0, "Protein.IDs", ids)
+    intensities.insert(1, "Gene.Names", adata.var["GENE_NAMES"].astype(str).to_numpy())
+    intensities.insert(2, "Protein.Description",
+                       adata.var["PROTEIN_DESCRIPTIONS"].astype(str).to_numpy())
+
+    metadata = pd.DataFrame({
+        "Column": cols,
+        "Condition": adata.obs["CONDITION"].astype(str).to_numpy(),
+    })
+    return intensities, metadata
