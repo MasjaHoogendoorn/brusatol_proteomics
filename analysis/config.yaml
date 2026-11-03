@@ -61,20 +61,25 @@ figures:
     imputation_only: "s"
     not_significant: "o"
 
-  # Observation coverage is an ORDERED variable (how many of 5 replicates were
-  # measured on the weaker side of a contrast), so it gets a single-hue lightness
-  # ramp, not distinct hues. This leaves blue and amber meaning condition and
-  # nothing else. Validated with:
-  #   python validate_palette.py "#000000,#8C8C8C,#C8C8C8" --figure-spec
-  # (worst greyscale luminance gap 0.262, worst deuteranopia dE 19.3)
+  # Observation coverage never appears in the same panel as a condition, but it
+  # must still be unmistakably NOT the condition scale. Neutral tones carry the
+  # two well-measured classes and one reserved accent flags the class with no
+  # measurement at all, which is the one a reader must not overlook.
+  # An all-grey ramp was tried first and rejected: the flagged class came out at
+  # 1.67:1 against white and two greys were indistinguishable at 2 pt.
+  # Validated with:
+  #   python validate_palette.py "#000000,#9E9E9E,#AA4499" --figure-spec
+  # (worst greyscale luminance gap 0.150, worst deuteranopia dE 15.8;
+  #  contrast against white 21.0 / 2.7 / 5.3 to 1)
+  # #AA4499 is Tol-muted purple: not a condition hue, and used for nothing else.
   coverage_colors:
     both_ge3:  "#000000"   # both conditions >= 3 of 5 observed
-    weaker_12: "#8C8C8C"   # weaker condition 1-2 of 5
-    one_zero:  "#C8C8C8"   # one condition 0 of 5
+    weaker_12: "#9E9E9E"   # weaker condition 1-2 of 5
+    one_zero:  "#AA4499"   # one condition 0 of 5 - the flagged class
   coverage_markers:
     both_ge3:  "o"
-    weaker_12: "^"
-    one_zero:  "s"
+    weaker_12: "o"
+    one_zero:  "D"
   coverage_labels:
     both_ge3:  "both conditions $\\geq$3 of 5"
     weaker_12: "weaker condition 1-2 of 5"

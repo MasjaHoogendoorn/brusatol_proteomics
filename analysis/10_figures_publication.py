@@ -87,24 +87,45 @@ def figR1_missingness(a, cfg, out, man):
     names = [s.split("_")[0] for s in a.obs_names.astype(str)]
     pct = 100 * np.isnan(raw).mean(axis=1)
     order = [i for c in conds for i in range(a.n_obs) if cond[i] == c]
+    ymax = 45
 
-    fig, ax = plt.subplots(figsize=(fw(cfg, 85 / 180), 52 * MM))
+    fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 56 * MM), width_ratios=[2.7, 1])
+
+    ax = axes[0]
     ax.bar(np.arange(len(order)), pct[order], width=0.72,
            color=[cc[cond[i]] for i in order], linewidth=0)
     run_axis(ax, names, order)
     ax.set_ylabel("Missing values [%]")
-    zero_based(ax, 45)
+    zero_based(ax, ymax)
     block_labels(ax, cond, order, cc)
-    fig.subplots_adjust(left=0.165, right=0.98, top=0.90, bottom=0.27)
-    save(fig, out, "figR1_missingness", cfg,
+    panel(ax, "A", (-0.10, 1.14))
+
+    # per condition: every replicate shown, with the median, not a bar of the mean
+    ax = axes[1]
+    rng = np.random.default_rng(0)
+    for k, c in enumerate(conds):
+        v = pct[cond == c]
+        ax.plot(k + rng.uniform(-0.13, 0.13, v.size), v, ls="none", marker="o",
+                ms=4, mfc=cc[c], mec="white", mew=0.5, zorder=3)
+        ax.plot([k - 0.28, k + 0.28], [np.median(v)] * 2, color=cc[c], lw=1.2, zorder=4)
+    ax.set_xticks(range(len(conds)))
+    ax.set_xticklabels(conds, fontsize=7)
+    ax.set_xlim(-0.6, len(conds) - 0.4)
+    ax.set_xlabel("Condition")
+    zero_based(ax, ymax)
+    panel(ax, "B", (-0.34, 1.14))
+
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.88, bottom=0.26, wspace=0.28)
+    save(fig, out, "figR1_missingness",
+         cfg,
          "**Missing values per MS run.** Percentage of the 3582 protein groups with no "
-         "quantity in `layers['raw']` (filtered, censored, rolled-up protein quantities), "
-         "for each of the 15 runs, grouped by condition. Every run is shown individually rather "
-         "than summarised, so replicate spread is visible; condition medians are 9.3% (WT), "
-         "19.8% (A) and 8.9% (B). Every missing "
-         "value here was filled by `lc_conmed` imputation in the matrix ProteoFlux fitted. "
-         "Whether condition A's excess reflects reduced abundance or reduced sensitivity is "
-         "not determined by these data.", man)
+         "quantity in `layers['raw']` (filtered, censored, rolled-up protein quantities). "
+         "(A) every run, grouped by condition. (B) the same values per condition, each "
+         "replicate shown with the condition median as a bar; no mean or error bar is drawn, "
+         "so the spread is the data rather than a summary of it. Every missing value here "
+         "was filled by `lc_conmed` imputation in the matrix ProteoFlux fitted. Whether "
+         "condition A's excess reflects reduced abundance or reduced sensitivity is not "
+         "determined by these data.", man)
 
 
 def figR2_intensities(a, cfg, out, man):
@@ -193,16 +214,17 @@ def figR3_correlation(a, cfg, out, man):
     order = [i for c in conds for i in range(a.n_obs) if cond[i] == c]
     fixed = pfqc.complete_case_mask(a)          # one universe for every cell
     n = a.n_obs
-    C = np.corrcoef(m["normalized"][:, fixed])[np.ix_(order, order)]
+    Cfull = np.corrcoef(m["normalized"][:, fixed])
+    C = Cfull[np.ix_(order, order)]
     off = C[np.triu_indices(n, 1)]
     vmin = np.floor(off.min() * 50) / 50
     vmax = np.ceil(off.max() * 50) / 50
-    # the diagonal is r = 1 by construction and carries no information; masking it
-    # keeps it from anchoring the scale and from drawing the eye
     shown = C.copy()
-    np.fill_diagonal(shown, np.nan)
+    np.fill_diagonal(shown, np.nan)             # r = 1 by construction, uninformative
 
-    fig, ax = plt.subplots(figsize=(fw(cfg, 95 / 180), 68 * MM))
+    fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 72 * MM), width_ratios=[1.45, 1])
+
+    ax = axes[0]
     cmap = mpl.colormaps["cividis"].with_extremes(bad="#FFFFFF")
     im = ax.imshow(shown, cmap=cmap, vmin=vmin, vmax=vmax)
     ax.set_xticks(range(n)); ax.set_yticks(range(n))
@@ -212,33 +234,64 @@ def figR3_correlation(a, cfg, out, man):
         lab.set_color(cc[cond[i]])
     for lab, i in zip(ax.get_yticklabels(), order):
         lab.set_color(cc[cond[i]])
-    for k in range(1, n):                        # thin breaks between conditions
+    for k in range(1, n):
         if cond[order[k]] != cond[order[k - 1]]:
             ax.axhline(k - 0.5, color="white", lw=1.0)
             ax.axvline(k - 0.5, color="white", lw=1.0)
     ax.tick_params(length=0)
-    for s in ax.spines.values():
-        s.set_visible(False)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
     ax.set_xlabel("MS run")
     cb = fig.colorbar(im, ax=ax, fraction=0.045, pad=0.03)
-    cb.set_label(f"Pearson r  ({vmin:.2f}-{vmax:.2f})", fontsize=7.5)
+    cb.set_label(f"Pearson r  ({vmin:.2f}-{vmax:.2f})", fontsize=7)
     cb.outline.set_visible(False)
-    cb.ax.tick_params(labelsize=6.5, length=2.5, width=0.75, direction="out")
-    fig.subplots_adjust(left=0.16, right=0.86, top=0.97, bottom=0.17)
-    save(fig, out, "figR3_sample_correlation", cfg,
-         f"**Between-run correlation on measured values.** Pearson r between runs over the "
-         f"{int(fixed.sum())} protein groups measured in all 15 runs, using "
-         "`layers['normalized']`. Fixing the protein set this way means every cell is "
-         "computed from the same proteins and no imputed value enters. Run labels are "
-         f"coloured by condition. The diagonal is masked because r = 1 there by construction. The "
-         f"scale spans {vmin:.2f} to {vmax:.2f}, the range the off-diagonal values occupy; it "
-         "is not anchored at zero, so small differences are visually expanded. Runs 001 and "
-         "especially 002 correlate less well with the rest, and the conditions do not form "
-         "blocks on measured values. "
-         "The equivalent heatmap on the imputed matrix shows stronger condition blocks, but "
-         "that comparison changes both the protein set and the imputation at once and so "
-         "cannot attribute the difference to imputation; it is kept as a diagnostic in "
-         "`results/figures/fig05_sample_correlation` rather than shown here.", man)
+    cb.ax.tick_params(labelsize=6, length=2.5, width=0.75, direction="out")
+    panel(ax, "A", (-0.26, 1.06))
+
+    # the question the heatmap is really being asked, answered directly
+    ax = axes[1]
+    rng = np.random.default_rng(0)
+    within = {c: [] for c in conds}
+    between = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            (within[cond[i]] if cond[i] == cond[j] else between).append(Cfull[i, j])
+    cols = [(0, "between\nconditions", np.array(between), "#9E9E9E")] + \
+           [(k + 1, c, np.array(within[c]), cc[c]) for k, c in enumerate(conds)]
+    for x, lab, v, col in cols:
+        ax.plot(x + rng.uniform(-0.17, 0.17, v.size), v, ls="none", marker="o",
+                ms=2.6, mfc=col, mec="white", mew=0.25, alpha=0.9, zorder=3)
+        ax.plot([x - 0.3, x + 0.3], [np.median(v)] * 2, color="black", lw=1.0, zorder=4)
+    ax.set_xticks([c[0] for c in cols])
+    ax.set_xticklabels(["between" if c[0] == 0 else f"within\n{c[1]}" for c in cols],
+                       fontsize=6.5)
+    ax.set_xlim(-0.6, len(cols) - 0.4)
+    ax.set_ylabel("Pearson r")
+    ax.set_xlabel("Run pairs")
+    minor_y(ax)
+    panel(ax, "B", (-0.34, 1.06))
+
+    med = {("between" if x == 0 else f"within {lab}"): float(np.median(v))
+           for x, lab, v, _ in cols}
+    fig.subplots_adjust(left=0.085, right=0.985, top=0.93, bottom=0.22, wspace=0.52)
+    save(fig, out, "figR3_sample_correlation",
+         cfg,
+         f"**Between-run correlation on measured values.** Pearson r over the "
+         f"{int(fixed.sum())} protein groups measured in all 15 runs, from "
+         "`layers['normalized']`. Fixing the protein set means every value is computed from "
+         "the same proteins and no imputed value enters. (A) all run pairs; the diagonal is "
+         f"masked because r = 1 there by construction, and the scale spans {vmin:.2f}-{vmax:.2f}, "
+         "the range the off-diagonal values occupy, so small differences are visually "
+         "expanded. (B) the same 105 pairwise values split into the 30 within-condition and "
+         "75 between-condition pairs, with medians. Runs 001 and especially 002 correlate "
+         f"less well with the rest. Within-condition pairs are not systematically more similar "
+         f"than between-condition pairs: median r is "
+         + ", ".join(f"{k} {v:.3f}" for k, v in med.items()) +
+         ", so within-WT is in fact the lowest of the four, pulled down by run 002. "
+         "The equivalent heatmap on the imputed matrix "
+         "shows stronger condition blocks, but that comparison changes the protein set and "
+         "the imputation at once and so cannot attribute the difference to imputation; it is "
+         "kept as a diagnostic in `results/figures/fig05_sample_correlation`.", man)
 
 
 def figR4_volcano(a, cfg, out, man):
@@ -262,12 +315,13 @@ def figR4_volcano(a, cfg, out, man):
         y = -np.log10(np.clip(s.qvalue.to_numpy(), 1e-300, None))
         for k in COV_ORDER:                           # densest class drawn first
             sel = klass == k
-            filled = k == "both_ge3"
+            flag = k == "one_zero"
             ax.plot(s.log2fc.to_numpy()[sel], y[sel], ls="none", marker=cov_m[k],
-                    ms=2.2 if filled else 2.3,
-                    mfc=cov_c[k] if filled else "none", mec=cov_c[k],
-                    mew=0 if filled else 0.45, alpha=0.75 if filled else 0.95,
-                    zorder=2 if filled else 3, rasterized=True)
+                    ms=2.6 if flag else 2.1,
+                    mfc=cov_c[k] if flag else ("none" if k == "weaker_12" else cov_c[k]),
+                    mec=cov_c[k], mew=0.45 if k == "weaker_12" else 0,
+                    alpha=0.9 if flag else 0.7,
+                    zorder=3 if flag else 2, rasterized=True)
         ax.axhline(-np.log10(thr), color=red, lw=0.6, ls=(0, (3, 2)), zorder=1)
         a_, b_ = cn.split("_vs_")
         ax.set_xlabel(f"log2 fold change, {a_} $-$ {b_}")
@@ -279,7 +333,7 @@ def figR4_volcano(a, cfg, out, man):
     axes[-1].text(xlim * 0.97, -np.log10(thr) + 0.45, f"q = {thr}", ha="right",
                   va="bottom", fontsize=6, color=red)
     fig.legend(handles=[Line2D([], [], marker=cov_m[k], ls="", ms=4,
-                               mfc=cov_c[k] if k == "both_ge3" else "none",
+                               mfc="none" if k == "weaker_12" else cov_c[k],
                                mec=cov_c[k], mew=0.6, label=cov_l[k])
                         for k in COV_ORDER],
                loc="lower center", ncol=3, fontsize=6.5, bbox_to_anchor=(0.5, -0.02),

@@ -93,17 +93,29 @@ def test_coverage_palette_does_not_reuse_the_condition_hues(cfg):
     assert not (cov & chromatic_conditions), "coverage must not reuse a condition hue"
 
 
-def test_coverage_palette_is_achromatic_and_ordered(cfg):
-    """An ordered variable gets a lightness ramp, not competing hues."""
+def test_coverage_palette_is_legible_and_distinct_from_the_conditions(cfg):
+    """Each coverage class must be separable in greyscale, under deuteranopia,
+    and against the page; and the flagged class must be the most prominent."""
     import validate_palette as vp
     cols = [cfg["figures"]["coverage_colors"][k] for k in figpub.COV_ORDER]
-    for c in cols:
-        r, g, b = (int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
-        assert r == g == b, f"{c} is not achromatic"
     lums = [vp.rel_lum(c) for c in cols]
-    assert lums == sorted(lums), "ramp must run light-to-dark in class order"
     gaps = [abs(lums[i] - lums[j]) for i in range(3) for j in range(i + 1, 3)]
     assert min(gaps) >= 0.08, f"greyscale separation too small: {min(gaps):.3f}"
+    de = [vp.delta_e(cols[i], cols[j], "deutan")
+          for i in range(3) for j in range(i + 1, 3)]
+    assert min(de) >= 8.0, f"deuteranopia separation too small: {min(de):.1f}"
+    for c in cols:
+        assert vp.contrast(c, "#ffffff") >= 2.0, f"{c} too faint against white"
+    flagged = cfg["figures"]["coverage_colors"]["one_zero"]
+    others = [c for c in cols if c != flagged]
+    assert vp.contrast(flagged, "#ffffff") > min(vp.contrast(c, "#ffffff") for c in others), \
+        "the class with no measurement must not be the faintest"
+
+
+def test_coverage_markers_are_distinct(cfg):
+    m = cfg["figures"]["coverage_markers"]
+    assert m["one_zero"] not in (m["both_ge3"], m["weaker_12"]), \
+        "the flagged class needs its own shape as well as its own tone"
 
 
 def test_annotation_red_is_not_used_for_any_data_series(cfg):
@@ -198,8 +210,8 @@ def test_r4_fold_change_direction_is_first_minus_second(cfg, adata):
 # output properties
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("stem,width_mm", [
-    ("figR1_missingness", 85), ("figR2_intensity_distributions", 180),
-    ("figR3_sample_correlation", 95), ("figR4_volcano", 180)])
+    ("figR1_missingness", 180), ("figR2_intensity_distributions", 180),
+    ("figR3_sample_correlation", 180), ("figR4_volcano", 180)])
 def test_figures_exist_in_all_formats_at_the_intended_width(figdir, cfg, stem, width_mm):
     for ext in cfg["figures"]["formats"]:
         f = figdir / f"{stem}.{ext}"

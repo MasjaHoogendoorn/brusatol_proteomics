@@ -15,20 +15,24 @@ The old figures used **blue for condition A** and **blue again for "weakly obser
 the volcano, and amber for both condition B and "one side unobserved". Hue therefore meant
 two different things depending on which figure you were looking at.
 
-Coverage is an *ordered* variable (how many of 5 replicates were measured on the weaker
-side), so it now uses a single-hue lightness ramp with a shape backup, and hue is reserved
-for condition alone:
+Coverage now uses neutral tones for the two well-measured classes and **one reserved
+accent** for the class with no measurement at all, so hue stays with condition:
 
 | Channel | Meaning | Values |
 |---|---|---|
 | Hue | condition, everywhere | WT `#000000`, A `#0072B2`, B `#E69F00` |
-| Lightness + shape | observation coverage | both ≥3/5 `#000000` ●, weaker 1-2/5 `#8C8C8C` ▲, one 0/5 `#C8C8C8` ■ |
+| Tone + shape | observation coverage | both ≥3/5 `#000000` ●, weaker 1-2/5 `#9E9E9E` ○, one 0/5 `#AA4499` ◆ |
 | Red `#B02418` | annotation only (threshold lines) | never a data series |
 
-Validated with `python validate_palette.py "#000000,#8C8C8C,#C8C8C8" --figure-spec`:
-worst greyscale luminance gap 0.262, worst deuteranopia ΔE 19.3. The old `evidence_colors`
-keys are kept in `config.yaml`, marked deprecated, so the historical figures still render
-identically.
+An all-grey three-step ramp was tried first and **rejected**: it put the class that most
+needs flagging at 1.67:1 contrast against white, and two greys were not separable at 2 pt.
+The replacement keeps the bulk neutral and spends one colour where it earns its place.
+
+Validated with `python validate_palette.py "#000000,#9E9E9E,#AA4499" --figure-spec`:
+worst greyscale luminance gap 0.150, worst deuteranopia ΔE 15.8, contrast against white
+21.0 / 2.7 / 5.3 to 1. `#AA4499` (Tol muted purple) is used for nothing else. The old
+`evidence_colors` keys are kept in `config.yaml`, marked deprecated, so the historical
+figures still render identically.
 
 ---
 
@@ -36,15 +40,21 @@ identically.
 
 | Before (`fig01`) | After (`figR1`) |
 |---|---|
-| Two panels; bar chart plus a separate mean±SD panel | One panel, 85 mm single column |
+| Panel B was a bar of the condition mean with SD, points on top | Panel B is the replicates and the median only — no bar, no error bar |
 | Secondary right axis carrying median intensity in grey squares | Removed — a second metric competing with the primary one |
 | "worst run" callout with leader line | Removed — a judgement the data do not support |
 | Value label printed on every bar | Removed — the axis already carries it |
 
+Both panels are kept. A first revision collapsed this to a single panel; that went too
+far, because the per-condition view is what makes the group difference legible, and it
+was not something the brief asked to remove. What changed is that the condition panel no
+longer draws a mean and an error bar over the top of the data — the five replicates and
+their median *are* the summary.
+
 The secondary intensity information was dropped rather than moved: it is already in
 `results/qc/per_sample_qc.csv` and in `fig01`, and it was not needed to answer the
-question this figure asks. Every run is still shown individually, so replicate spread
-and run 008 are both visible without being singled out.
+question this figure asks. Run 008 is visible as the tallest bar without being
+singled out.
 
 ## figR2 — Intensity distributions
 
@@ -68,10 +78,17 @@ the phase-2 audit.
 
 | Before (`fig05`) | After (`figR3`) |
 |---|---|
-| Two heatmaps side by side | One heatmap |
+| Two heatmaps of the same thing | A heatmap plus a panel that answers the question directly |
 | Panel A used pairwise-complete proteins (**2167-3247 per pair**), panel B all 3582 | One fixed universe: the 2117 proteins measured in all 15 runs |
 | Caption implied imputation caused the difference between panels | Claim withdrawn |
 | Diagonal r = 1 anchored the colour scale | Diagonal masked; scale spans the off-diagonal range |
+
+The second panel was not dropped, it was **replaced**. The old panel B was a redundant
+heatmap; the new one splits the same 105 pairwise correlations into within- and
+between-condition pairs, which is the question a reader actually brings to a correlation
+heatmap. Its answer is unambiguous: median r is 0.979 between conditions against 0.932
+(WT), 0.983 (A) and 0.991 (B) within, so within-WT is the *lowest* of the four, pulled
+down by run 002. The conditions do not separate on measured values.
 
 **This was the most serious issue.** The two old panels differed in *both* the protein
 universe and the imputation, so the comparison could not attribute the difference to
@@ -88,7 +105,7 @@ well with the rest, and **the conditions do not form blocks**. The scale is expa
 
 | Before (`fig06`) | After (`figR4`) |
 |---|---|
-| Four classes, two of them reusing condition hues | Three coverage classes on an achromatic ramp |
+| Four classes, two of them reusing condition hues | Three coverage classes, neutral plus one reserved accent |
 | Leader-line labels and a counts box inside each panel | None — the legend sits below the figure |
 | y-axis clipped at 1.16 × max | Shared axes across contrasts, nothing clipped |
 | Per-panel axis ranges | Identical ranges, so the contrasts are comparable |
@@ -105,11 +122,11 @@ of the two condition-specific counts, verified against the workbook's
 | Figure | Recommendation | Why |
 |---|---|---|
 | `figR4` volcano | **Main** | The central finding: ProteoFlux significance tracks measurement coverage |
-| `figR1` missingness | **Main** | Condition A's deficit is the premise for everything else; one small panel |
+| `figR1` missingness | **Main** | Condition A's deficit is the premise for everything else |
 | `fig15` ProteoFlux vs proDA | **Main** | Where the two methods agree and where they do not |
 | `fig17` representative proteins | **Main** | Lets a reader see the underlying measurements |
 | `figR2` intensities | Supplementary | Methodological validation, not a finding |
-| `figR3` correlation | Supplementary | Technical diagnostic; its result is "no structure" |
+| `figR3` correlation | Supplementary | Technical diagnostic; its result is "no condition structure" |
 | `fig14` normalisation sensitivity | Supplementary | Important, but a methods argument |
 | `fig16` statistical robustness | Supplementary | Supports the main claim rather than making it |
 | `fig02`, `fig04`, `fig07`-`fig13` | Keep as internal diagnostics | Superseded or redundant for a manuscript; all still regenerate |
@@ -132,7 +149,8 @@ All checks run by `test_figures_publication.py` (19 tests) and the verification 
 | Axes and labels describe the data | `layers['lognorm']`, `layers['normalized']` and `X` named explicitly; "protein quantity" not "raw intensity"; y-axis of figR4 states the statistics are ProteoFlux's. |
 | Missing and imputed values not misleading | figR1 plots missingness of `layers['raw']`, which equals the imputed fraction of `X` exactly. figR2 A/B use the 46613 measured cells only; panel C separates measured from imputed. figR3 contains **0** imputed cells. No figure draws an imputed value as a measurement. |
 | Nothing clipped | figR4 x and y limits verified to contain every point in all three contrasts. |
-| Readable at journal size | figR1 85 × 52 mm, figR3 95 × 68 mm (single column); figR2 180 × 62 mm, figR4 180 × 68 mm (double). PDF/SVG/600-dpi PNG; `pdf.fonttype` 42 and `svg.fonttype` none, so text stays editable. Each rendered and inspected at size. |
+| Readable at journal size | All four at 180 mm double column: figR1 180 × 56, figR2 180 × 62, figR3 180 × 72, figR4 180 × 68 mm. PDF/SVG/600-dpi PNG; `pdf.fonttype` 42 and `svg.fonttype` none, so text stays editable. Each rendered and inspected at size. |
+| Coverage palette legible | Flagged class `#AA4499` at 5.3:1 against white, with its own shape; greyscale gap ≥ 0.150, deuteranopia ΔE ≥ 15.8. Tested, including that the flagged class is not the faintest. |
 | Historical figures preserved | `fig01`, `fig03`, `fig05`, `fig06` and the rest unchanged on disk and still regenerated by their original scripts. |
 
 ### What the figures deliberately do not say
