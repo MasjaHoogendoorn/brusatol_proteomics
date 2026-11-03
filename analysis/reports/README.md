@@ -1,0 +1,15 @@
+# Scientific reports
+
+Written by hand, versioned here, and copied into `results/` by `run.sh`. They are
+the source of truth; `results/` is disposable.
+
+| Report | Question it answers |
+|---|---|
+| `01_data_audit.md` | Is the ProteoFlux output internally consistent, and what evidence sits behind each statistic? |
+| `02_missingness_and_pca.md` | What actually drives the separation between WT, A and B? |
+| `03_differential_reanalysis.md` | Which differences survive a model that treats missing values as unknown? **Start here for current conclusions.** |
+| `04_figure_standards.md` | The figure and colour contract, and why each earlier version was rejected. |
+
+Each report was written against a specific run and names the numbers it relies
+on. Reports 01 and 02 contain corrections issued by later stages; those are
+marked inline rather than silently edited away.

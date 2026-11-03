@@ -1,30 +1,33 @@
 #!/usr/bin/env python3
-"""Phase 3, step 3 - integrate ProteoFlux and the four proDA analyses.
+"""Stage 3 - differential analysis and sensitivity.
 
-Produces the single protein-level table that is the main deliverable, plus the
-pairwise method comparisons and the leave-one-out influence summary.
+Re-estimates differential abundance with Bioconductor proDA, which models
+left-censored dropout instead of imputing it, then integrates those results with
+the original ProteoFlux statistics into one protein-level table.
 
-Everything joins on `protein_id`. No statistic is recomputed: ProteoFlux values
-are read as exported and proDA values as the R step produced them. Multiple
-testing was corrected inside each analysis and contrast separately, by proDA for
-its own fits and by ProteoFlux for its own.
+Four analyses cross two normalisations with sample 008 in and out. The 008
+exclusions are sensitivity analyses; 008 is removed from no input.
 
-Sensitivity labels are descriptive, not a verdict. Their definitions live in
-LABELS below and are written into the report.
+  in   results/differential/input/  (written by stage 2)
+  out  results/differential/        integrated_results.csv.gz, PRODA_REPORT.md,
+                                    comparisons, fits/, loo/
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
-import pfqc
+import pfx
 
 
-def bh(p: np.ndarray) -> np.ndarray:
+def bh(p):
     """Benjamini-Hochberg, used only for the independent t-test benchmark."""
     p = np.asarray(p, float)
     n = len(p)
@@ -33,7 +36,22 @@ def bh(p: np.ndarray) -> np.ndarray:
     q[o] = np.minimum.accumulate((p[o] * n / np.arange(1, n + 1))[::-1])[::-1]
     return np.clip(q, 0, 1)
 
-# thresholds for the descriptive labels (log2 units)
+
+ANALYSES = [
+    # label,             matrix tag,      dropped sample
+    ("1_normA_all15",    "A_proteoflux",  None),
+    ("2_normA_no008",    "A_proteoflux",  "008"),
+    ("3_normB_all15",    "B_shared",      None),
+    ("4_normB_no008",    "B_shared",      "008"),
+]
+
+# the labels stage 3 integrates, derived from the run plan above so the
+# two cannot drift apart
+ANALYSIS_LABELS = [lab for lab, _, _ in ANALYSES]
+
+SHORT = {"1_normA_all15": "normA_all15", "2_normA_no008": "normA_no008",
+         "3_normB_all15": "normB_all15", "4_normB_no008": "normB_no008"}
+
 FC_STABLE = 0.25        # effect considered materially unchanged below this
 FC_LARGE = 0.50         # effect considered materially changed above this
 MIN_OBS_EVIDENCE = 3    # observations needed on the weaker side to call evidence sufficient
@@ -56,10 +74,30 @@ against its contrast's **median** shift rather than against zero. `norm_excess` 
 | `intermediate` | none of the above |
 """
 
-ANALYSES = ["1_normA_all15", "2_normA_no008", "3_normB_all15", "4_normB_no008"]
-SHORT = {"1_normA_all15": "normA_all15", "2_normA_no008": "normA_no008",
-         "3_normB_all15": "normB_all15", "4_normB_no008": "normB_no008"}
+def rscript_path(explicit: str | None) -> str:
+    if explicit:
+        return explicit
+    env = os.environ.get("PROTEOFLUX_R")
+    if env:
+        return str(Path(env) / "bin" / "Rscript")
+    here = Path.home() / "miniforge3" / "envs" / "proteoflux-r" / "bin" / "Rscript"
+    if here.exists():
+        return str(here)
+    return "Rscript"
 
+
+def run_fit(rscript, script, matrix, metadata, outdir, label, drop=None):
+    cmd = [rscript, str(script), "--matrix", str(matrix), "--metadata", str(metadata),
+           "--outdir", str(outdir), "--label", label]
+    if drop:
+        cmd += ["--drop", drop]
+    t0 = time.time()
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.stderr.write(p.stdout + p.stderr)
+        raise SystemExit(f"proda_fit.R failed for {label}")
+    print(f"  {label:18s} {time.time()-t0:5.1f}s  {p.stderr.strip().splitlines()[0]}")
+    return p.stderr
 
 def load_proda(d: Path, label: str) -> pd.DataFrame:
     f = d / f"proda_{label}_results.tsv"
@@ -67,19 +105,53 @@ def load_proda(d: Path, label: str) -> pd.DataFrame:
         raise SystemExit(f"missing {f}; run 07_proda_run.py first")
     return pd.read_csv(f, sep="\t", dtype={"protein_id": str})
 
+def fit_proda(cfg, loo=False, rscript=None) -> None:
+    do_loo = bool(loo)
+    rs = rscript_path(rscript)
+    here = Path(__file__).resolve().parent
+    inp = cfg["output_dir"] / "differential" / "input"
+    out = pfx.ensure_outdir(cfg, "differential/fits")
+    meta_path = inp / "sample_metadata.tsv"
+    for tag in ("A_proteoflux", "B_shared"):
+        if not (inp / f"matrix_{tag}.tsv").exists():
+            raise SystemExit("run 06_normalisation.py first")
 
-def main(argv: list[str]) -> int:
-    cfg = pfqc.load_config(argv[0] if argv else None)
-    base = cfg["output_dir"] / "proda"
-    out = pfqc.ensure_outdir(cfg, "proda")
-    a = pfqc.load_h5ad(cfg)
+    print(f"Rscript: {rs}")
+    print("primary analyses:")
+    for label, tag, drop in ANALYSES:
+        run_fit(rs, here / "proda_fit.R", inp / f"matrix_{tag}.tsv", meta_path,
+                out, label, drop)
+
+    # dropped_sample holds codes like "008"; without dtype pandas turns that into 8
+    info = pd.concat([pd.read_csv(out / f"proda_{l}_fitinfo.tsv", sep="\t",
+                                  dtype={"dropped_sample": str})
+                      for l, _, _ in ANALYSES], ignore_index=True)
+    info.to_csv(cfg["output_dir"] / "differential" / "fit_info.csv", index=False)
+    print(f"wrote {cfg['output_dir']/'differential'/'fit_info.csv'}")
+
+    if do_loo:
+        loo_dir = pfx.ensure_outdir(cfg, "differential/loo")
+        meta = pd.read_csv(meta_path, sep="\t", dtype=str)
+        print("leave-one-sample-out (Strategy A, all proteins):")
+        for s in meta["short"]:
+            run_fit(rs, here / "proda_fit.R", inp / "matrix_A_proteoflux.tsv", meta_path,
+                    loo_dir, f"loo_{s}", s)
+        print(f"wrote {loo_dir}")
+    else:
+        print("leave-one-out skipped (pass --loo)")
+
+
+def integrate(cfg) -> None:
+    base = cfg["output_dir"] / "differential"
+    out = pfx.ensure_outdir(cfg, "differential")
+    a = pfx.load_h5ad(cfg)
     conds, contrasts = cfg["conditions"], cfg["contrasts"]
     thr = float(cfg["qvalue_threshold"])
     ids = pd.Index(a.var_names.astype(str), name="protein_id")
 
     # ---------------- ProteoFlux side, as exported -------------------------
-    ev = pfqc.evidence_tiers(a, cfg)
-    obs = pfqc.observed_counts(a, conds)
+    ev = pfx.evidence_tiers(a, cfg)
+    obs = pfx.observed_counts(a, conds)
     ann = pd.DataFrame({
         "protein_id": ids,
         "gene_names": a.var["GENE_NAMES"].astype(str).to_numpy(),
@@ -91,7 +163,7 @@ def main(argv: list[str]) -> int:
         ann[f"n_observed_{c}"] = obs[c].to_numpy()
 
     # ---------------- assemble per contrast --------------------------------
-    proda = {lab: load_proda(base / "fits", lab) for lab in ANALYSES}
+    proda = {lab: load_proda(base / "fits", lab) for lab in ANALYSIS_LABELS}
     per_contrast = {}
     for cn in contrasts:
         A_, B_ = cn.split("_vs_")
@@ -105,7 +177,7 @@ def main(argv: list[str]) -> int:
         tab["pf_qvalue"] = sub.qvalue.to_numpy()
         tab["pf_significant"] = sub.significant.to_numpy()
         tab["pf_nrsc_misalignment"] = sub.nrsc_misalignment.to_numpy()
-        for lab in ANALYSES:
+        for lab in ANALYSIS_LABELS:
             s = SHORT[lab]
             r = proda[lab]
             r = r[r.contrast == cn].set_index("protein_id").reindex(ids)
@@ -119,7 +191,7 @@ def main(argv: list[str]) -> int:
     master = pd.concat(per_contrast.values(), ignore_index=True)
 
     # ---------------- sensitivity measures and labels ----------------------
-    fc_cols = [f"proda_{SHORT[l]}_log2fc" for l in ANALYSES]
+    fc_cols = [f"proda_{SHORT[l]}_log2fc" for l in ANALYSIS_LABELS]
     F = master[fc_cols].to_numpy(dtype=float)
     master["proda_log2fc_min"] = np.nanmin(F, axis=1)
     master["proda_log2fc_max"] = np.nanmax(F, axis=1)
@@ -131,7 +203,7 @@ def main(argv: list[str]) -> int:
     master["sample008_sensitivity_normB"] = (master["proda_normB_no008_log2fc"]
                                              - master["proda_normB_all15_log2fc"])
     master["n_proda_significant"] = master[[f"proda_{SHORT[l]}_significant"
-                                            for l in ANALYSES]].sum(axis=1)
+                                            for l in ANALYSIS_LABELS]].sum(axis=1)
     with np.errstate(invalid="ignore"):
         signs = np.sign(F)
     master["direction_consistent"] = [
@@ -240,10 +312,10 @@ def main(argv: list[str]) -> int:
     # On proteins observed in every sample there is no missingness for any model
     # to handle, so an ordinary two-sample t-test sees exactly the same numbers.
     # If proDA were losing real signal there, the t-test would find it.
-    m = pfqc.matrices(a)
+    m = pfx.matrices(a)
     nm_mat = m["normalized"]
     cond = a.obs["CONDITION"].astype(str).to_numpy()
-    cc = pfqc.complete_case_mask(a)
+    cc = pfx.complete_case_mask(a)
     bench_rows, power_rows = [], []
     for cn in contrasts:
         A_, B_ = cn.split("_vs_")
@@ -295,7 +367,7 @@ def main(argv: list[str]) -> int:
     # ---------------- report -----------------------------------------------
     L = []
     w = L.append
-    prov = pfqc.provenance(cfg, a)
+    prov = pfx.provenance(cfg, a)
     info = pd.read_csv(base / "fit_info.csv", dtype={"dropped_sample": str})
     w("# proDA reanalysis - integrated results\n")
     w(f"Generated {prov['generated_at_utc']}. proDA "
@@ -320,7 +392,7 @@ def main(argv: list[str]) -> int:
     for cn in contrasts:
         t = master[master.contrast == cn]
         row = {"contrast": cn, "ProteoFlux": int(t.pf_significant.sum())}
-        for l in ANALYSES:
+        for l in ANALYSIS_LABELS:
             row[SHORT[l]] = int(t[f"proda_{SHORT[l]}_significant"].sum())
         cnt.append(row)
     cnt = pd.DataFrame(cnt)
@@ -436,6 +508,14 @@ def main(argv: list[str]) -> int:
     (out / "PRODA_REPORT.md").write_text("\n".join(L))
     print(f"wrote {out/'integrated_results.csv.gz'}  ({len(master)} rows)")
     print(f"wrote {out/'PRODA_REPORT.md'}")
+
+
+def main(argv: list[str]) -> int:
+    cfgarg = next((x for x in argv if not x.startswith("--")), None)
+    cfg = pfx.load_config(cfgarg)
+    rs = next((argv[i + 1] for i, x in enumerate(argv) if x == "--rscript"), None)
+    fit_proda(cfg, loo="--loo" in argv, rscript=rs)
+    integrate(cfg)
     return 0
 
 

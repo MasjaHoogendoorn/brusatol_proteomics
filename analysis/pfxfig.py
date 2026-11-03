@@ -1,0 +1,1003 @@
+"""The figure system: one style, one palette, one place for every figure.
+
+All figures in this project are defined here and drawn through `style()`, so
+visual standards are inherited rather than restated. Workflow script
+`04_figures.py` only chooses which to draw and where to put them.
+
+Style contract
+--------------
+Left and bottom spines only at 0.75 pt black; no gridlines; no background fill;
+outward ticks (major 2.5/0.75 pt, minor 1.5/0.6 pt); Arial with Helvetica and
+Liberation Sans fallbacks; 7 pt ticks, 8 pt axis labels, 8 pt bold panel letters
+outside the axes; axis labels carry units in square brackets; bar axes start at
+zero; 180 mm double-column width; PDF/SVG/600-dpi PNG with `pdf.fonttype` 42 and
+`svg.fonttype` none, so text stays editable.
+
+Colour contract
+---------------
+Every data colour is Okabe-Ito (Wong 2011, Nature Methods 8:441).
+
+  hue                condition, everywhere   WT black, A #0072B2, B #E69F00
+  fill on one accent observation coverage    both >=3/5 black filled,
+                                             weaker 1-2/5 #CC79A7 open,
+                                             one 0/5 #CC79A7 filled diamond
+  single-hue ramp    continuous maps         tints of #009E73
+  #767676            neutral ink             non-condition categories
+  #B02418            annotation only         threshold and guide lines, never data
+
+Coverage shares one accent hue split by fill because the palette has no second
+entry that is both distinct from the condition hues and separable from #CC79A7
+(bluish green sits 0.036 away in relative luminance). `check_palette()` is the
+runnable version of these rules; the tests call it.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+
+import matplotlib as mpl
+mpl.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import AutoMinorLocator, MaxNLocator
+
+MM = 1.0 / 25.4
+OKABE_ITO = {"#000000", "#E69F00", "#56B4E9", "#009E73",
+             "#F0E442", "#0072B2", "#D55E00", "#CC79A7"}
+COV_ORDER = ["both_ge3", "weaker_12", "one_zero"]
+PROV_SIZE = 5.4
+
+
+# --------------------------------------------------------------------------- #
+# style
+# --------------------------------------------------------------------------- #
+def style() -> None:
+    mpl.rcParams.update({
+        "figure.dpi": 110,
+        "savefig.bbox": None,          # keep the exact specified figure width
+        "savefig.facecolor": "white", "figure.facecolor": "white",
+        "axes.facecolor": "none",
+        "font.family": "sans-serif",
+        "font.sans-serif": ["Arial", "Helvetica", "Liberation Sans",
+                            "Nimbus Sans", "DejaVu Sans"],
+        "font.size": 8,
+        "axes.labelsize": 8, "axes.titlesize": 8, "axes.titleweight": "regular",
+        "xtick.labelsize": 7, "ytick.labelsize": 7, "legend.fontsize": 7,
+        "text.color": "black", "axes.labelcolor": "black",
+        "axes.edgecolor": "black", "axes.linewidth": 0.75,
+        "axes.spines.top": False, "axes.spines.right": False,
+        "axes.grid": False,
+        "xtick.direction": "out", "ytick.direction": "out",
+        "xtick.color": "black", "ytick.color": "black",
+        "xtick.major.size": 2.5, "ytick.major.size": 2.5,
+        "xtick.major.width": 0.75, "ytick.major.width": 0.75,
+        "xtick.minor.size": 1.5, "ytick.minor.size": 1.5,
+        "xtick.minor.width": 0.6, "ytick.minor.width": 0.6,
+        "lines.linewidth": 0.75,
+        "legend.frameon": False,
+        "pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none",
+    })
+
+
+def panel(ax, letter, xy=(-0.24, 1.16)):
+    ax.text(xy[0], xy[1], letter, transform=ax.transAxes,
+            fontsize=8, fontweight="bold", va="top", ha="left")
+
+
+def minor_y(ax, n=2):
+    ax.yaxis.set_minor_locator(AutoMinorLocator(n))
+
+
+def minor_x(ax, n=2):
+    ax.xaxis.set_minor_locator(AutoMinorLocator(n))
+
+
+def zero_based(ax, vmax, nbins=5):
+    ax.set_ylim(0, vmax)
+    ax.yaxis.set_major_locator(
+        MaxNLocator(nbins=nbins, integer=False, steps=[1, 2, 2.5, 5, 10]))
+    minor_y(ax)
+
+
+def fw(cfg, frac=1.0):
+    """Figure width in inches; 180 mm double column unless scaled."""
+    return cfg["figures"].get("width_mm", 180) * MM * frac
+
+
+def prov(ax, text, y=-0.40):
+    """Provenance strip: matrix, filter, n, missing-value treatment, runs."""
+    ax.text(0.0, y, text, transform=ax.transAxes, fontsize=PROV_SIZE,
+            color="#5A5A5A", va="top", ha="left", linespacing=1.35)
+
+
+def save(fig, outdir, name, cfg, caption, manifest):
+    for ext in cfg["figures"]["formats"]:
+        kw = {"dpi": cfg["figures"]["png_dpi"]} if ext == "png" else {}
+        fig.savefig(outdir / f"{name}.{ext}", **kw)
+    plt.close(fig)
+    manifest.append((name, caption))
+    print(f"  {name}: " + ", ".join(cfg["figures"]["formats"]))
+
+
+# --------------------------------------------------------------------------- #
+# shared plotting pieces
+# --------------------------------------------------------------------------- #
+def run_order(cond, conds):
+    """Sample indices grouped by condition, in configured condition order."""
+    return [i for c in conds for i in range(len(cond)) if cond[i] == c]
+
+
+def condition_blocks(cond, order):
+    start = 0
+    for k in range(1, len(order) + 1):
+        if k == len(order) or cond[order[k]] != cond[order[start]]:
+            yield start, k - 1, cond[order[start]]
+            start = k
+
+
+def block_labels(ax, cond, order, cc, y=1.02):
+    """Direct condition labels above contiguous blocks; replaces a legend."""
+    for s, e, c in condition_blocks(cond, order):
+        ax.text((s + e) / 2, y, c, transform=ax.get_xaxis_transform(),
+                ha="center", va="bottom", fontsize=7, color=cc[c])
+
+
+def run_axis(ax, names, order, label="MS run"):
+    ax.set_xticks(np.arange(len(order)))
+    ax.set_xticklabels([names[i] for i in order], rotation=90, fontsize=6)
+    ax.set_xlim(-0.8, len(order) - 0.2)
+    ax.set_xlabel(label)
+
+
+def boxes(ax, data, colours, positions, width=0.6, edge="black"):
+    bp = ax.boxplot(data, positions=positions, widths=width, showfliers=False,
+                    patch_artist=True, whis=(5, 95))
+    for p, col in zip(bp["boxes"], colours):
+        p.set(facecolor=col, edgecolor=edge, linewidth=0.5)
+    for key in ("whiskers", "caps"):
+        for ln in bp[key]:
+            ln.set(color="black", linewidth=0.6)
+    for ln in bp["medians"]:
+        ln.set(color="white", linewidth=0.9)
+    return bp
+
+
+def coverage_class(min_observed):
+    """Ordered coverage class from the SMALLER of the two per-condition counts.
+
+    The workbook's `Observed_<contrast>` column is the maximum of the two sides
+    and would hide the weaker one, so it is deliberately not used.
+    """
+    out = np.empty(len(min_observed), dtype=object)
+    out[min_observed >= 3] = "both_ge3"
+    out[(min_observed >= 1) & (min_observed <= 2)] = "weaker_12"
+    out[min_observed == 0] = "one_zero"
+    return out
+
+
+def coverage_scatter(ax, x, y, klass, cfg, base_ms=2.1):
+    """Scatter coloured by coverage, using the locked fill-split accent."""
+    c = cfg["figures"]["coverage_colors"]
+    m = cfg["figures"]["coverage_markers"]
+    f = cfg["figures"]["coverage_filled"]
+    # sparse classes first, the well-measured reference class last so it is never
+    # buried by the flagged points drawn over it
+    for k in ["weaker_12", "one_zero", "both_ge3"]:
+        sel = klass == k
+        if not sel.any():
+            continue
+        flag = k == "one_zero"
+        ax.plot(np.asarray(x)[sel], np.asarray(y)[sel], ls="none", marker=m[k],
+                ms=base_ms + 0.5 if flag else base_ms,
+                mfc=c[k] if f[k] else "none", mec=c[k],
+                mew=0 if f[k] else 0.5, alpha=0.9 if flag else 0.85,
+                zorder={"weaker_12": 2, "one_zero": 3, "both_ge3": 4}[k],
+                rasterized=True)
+
+
+def coverage_handles(cfg):
+    from matplotlib.lines import Line2D
+    c, m = cfg["figures"]["coverage_colors"], cfg["figures"]["coverage_markers"]
+    f, lab = cfg["figures"]["coverage_filled"], cfg["figures"]["coverage_labels"]
+    return [Line2D([], [], marker=m[k], ls="", ms=4,
+                   mfc=c[k] if f[k] else "none", mec=c[k], mew=0.6, label=lab[k])
+            for k in COV_ORDER]
+
+
+def sequential_cmap(cfg):
+    cm = mpl.colors.LinearSegmentedColormap.from_list(
+        "oi_sequential", cfg["figures"]["sequential_stops"])
+    return cm.with_extremes(bad=cfg["figures"]["masked_cell"])
+
+
+# --------------------------------------------------------------------------- #
+# palette checks - the runnable form of the colour contract
+# --------------------------------------------------------------------------- #
+MACHADO_DEUTAN = [[0.367322, 0.860646, -0.227968],
+                  [0.280085, 0.672501, 0.047413],
+                  [-0.011820, 0.042940, 0.968881]]
+
+
+def _lin(hexc):
+    h = hexc.strip().lstrip("#")
+    out = []
+    for i in (0, 2, 4):
+        c = int(h[i:i + 2], 16) / 255
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return out
+
+
+def rel_lum(hexc):
+    r, g, b = _lin(hexc)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    hi, lo = sorted((rel_lum(a), rel_lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _oklab(rgb):
+    r, g, b = rgb
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+
+def delta_e(c1, c2, deutan=False):
+    """OKLab distance x100, optionally under Machado et al. 2009 deuteranopia."""
+    def conv(c):
+        rgb = _lin(c)
+        if deutan:
+            rgb = [min(1.0, max(0.0, sum(MACHADO_DEUTAN[i][j] * rgb[j]
+                                         for j in range(3)))) for i in range(3)]
+        return _oklab(rgb)
+    return 100 * math.dist(conv(c1), conv(c2))
+
+
+def check_palette(cfg, grey_gap=0.08, deutan_min=8.0, contrast_min=2.0):
+    """Return a list of human-readable failures; empty means the palette holds."""
+    f = cfg["figures"]
+    bad = []
+    data = set(f["condition_colors"].values()) | set(f["coverage_colors"].values())
+    stray = {c for c in data if c.upper() not in OKABE_ITO}
+    if stray:
+        bad.append(f"not Okabe-Ito: {sorted(stray)}")
+    enc = [(f["coverage_colors"][k], f["coverage_filled"][k],
+            f["coverage_markers"][k]) for k in COV_ORDER]
+    if len(set(enc)) != len(enc):
+        bad.append("two coverage classes share an encoding")
+    cond = {v.upper() for v in f["condition_colors"].values()} - {"#000000"}
+    if {v.upper() for v in f["coverage_colors"].values()} & cond:
+        bad.append("coverage reuses a chromatic condition hue")
+    cov = sorted({f["coverage_colors"][k] for k in COV_ORDER})
+    for a, b in itertools.combinations(cov, 2):
+        if abs(rel_lum(a) - rel_lum(b)) < grey_gap:
+            bad.append(f"{a}/{b} greyscale gap {abs(rel_lum(a)-rel_lum(b)):.3f}")
+        if delta_e(a, b, deutan=True) < deutan_min:
+            bad.append(f"{a}/{b} deuteranopia dE {delta_e(a,b,True):.1f}")
+    for c in list(cov) + list(f["condition_colors"].values()):
+        if contrast(c, "#ffffff") < contrast_min and c != "#000000":
+            bad.append(f"{c} contrast {contrast(c,'#ffffff'):.2f}:1 against white")
+    cm = mpl.colors.LinearSegmentedColormap.from_list("t", f["sequential_stops"])
+    lum = [rel_lum(mpl.colors.to_hex(cm(x))) for x in np.linspace(0, 1, 16)]
+    if not all(lum[i] > lum[i + 1] for i in range(len(lum) - 1)):
+        bad.append("sequential scale is not monotonic in luminance")
+    if lum[0] - lum[-1] < 0.7:
+        bad.append(f"sequential scale spans only {lum[0]-lum[-1]:.2f} luminance")
+    if rel_lum(f["masked_cell"]) <= lum[0]:
+        bad.append("masked-cell tone sits inside the sequential ramp")
+    return bad
+
+
+# --------------------------------------------------------------------------- #
+# MAIN FIGURES
+# Each answers one question, named in its docstring.
+# --------------------------------------------------------------------------- #
+def m1_missingness(a, cfg, out, man, pfx):
+    """How much is missing per run and condition, and how deep did each run go?"""
+    conds, cc = cfg["conditions"], cfg["figures"]["condition_colors"]
+    m = pfx.matrices(a)
+    cond = a.obs["CONDITION"].astype(str).to_numpy()
+    names = [s.split("_")[0] for s in a.obs_names.astype(str)]
+    pct = 100 * np.isnan(m["raw"]).mean(axis=1)
+    med = np.array([np.nanmedian(m["lognorm"][i]) for i in range(a.n_obs)])
+    order = run_order(cond, conds)
+    x = np.arange(len(order))
+
+    fig = plt.figure(figsize=(fw(cfg), 74 * MM))
+    gs = fig.add_gridspec(2, 2, width_ratios=[2.6, 1], height_ratios=[1, 1],
+                          left=0.075, right=0.985, top=0.90, bottom=0.14,
+                          hspace=0.34, wspace=0.30)
+    ax_a, ax_c, ax_b = (fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[1, 0]),
+                        fig.add_subplot(gs[:, 1]))
+
+    ax_a.bar(x, pct[order], width=0.72, color=[cc[cond[i]] for i in order], linewidth=0)
+    ax_a.set_ylabel("Missing values [%]")
+    zero_based(ax_a, 45)
+    ax_a.set_xlim(-0.8, len(order) - 0.2)
+    ax_a.tick_params(labelbottom=False)
+    block_labels(ax_a, cond, order, cc)
+    panel(ax_a, "A", (-0.105, 1.18))
+
+    for k, i in enumerate(order):
+        ax_c.plot(k, med[i], ls="none", marker="o", ms=4.2, mfc=cc[cond[i]],
+                  mec="white", mew=0.5)
+    ax_c.set_ylabel("Median protein\nquantity [log2]")
+    ax_c.set_ylim(15, 19)
+    minor_y(ax_c)
+    run_axis(ax_c, names, order)
+    panel(ax_c, "C", (-0.105, 1.12))
+
+    rng = np.random.default_rng(0)
+    for k, c in enumerate(conds):
+        v = pct[cond == c]
+        ax_b.plot(k + rng.uniform(-0.13, 0.13, v.size), v, ls="none", marker="o",
+                  ms=4, mfc=cc[c], mec="white", mew=0.5, zorder=3)
+        ax_b.plot([k - 0.28, k + 0.28], [np.median(v)] * 2, color=cc[c], lw=1.2, zorder=4)
+    ax_b.set_xticks(range(len(conds)))
+    ax_b.set_xticklabels(conds, fontsize=7)
+    ax_b.set_xlim(-0.6, len(conds) - 0.4)
+    ax_b.set_xlabel("Condition")
+    ax_b.set_ylabel("Missing values [%]")
+    zero_based(ax_b, 45)
+    panel(ax_b, "B", (-0.30, 1.08))
+
+    save(fig, out, "M1_missingness", cfg,
+         "**Missing values and depth per MS run.** (A) percentage of the 3582 protein "
+         "groups with no quantity in `layers['raw']` (filtered, censored, rolled-up protein "
+         "quantities), per run, grouped by condition. (B) the same per condition, every "
+         "replicate shown with the condition median; no mean or error bar is drawn, so the "
+         "spread is the data rather than a summary of it. (C) the median log2 protein "
+         "quantity of each run before normalisation, over measured cells only. Panels A and "
+         "C share a run axis. Every missing value in A was filled by `lc_conmed` imputation "
+         "in the matrix ProteoFlux fitted. Whether condition A's excess reflects reduced "
+         "abundance or reduced sensitivity is not determined by these data.", man)
+
+
+def m2_preprocessing(a, cfg, out, man, pfx):
+    """What do the preprocessing stages do, and where do imputed values sit?"""
+    conds, cc = cfg["conditions"], cfg["figures"]["condition_colors"]
+    m = pfx.matrices(a)
+    imp = pfx.imputation_mask(a)
+    cond = a.obs["CONDITION"].astype(str).to_numpy()
+    names = [s.split("_")[0] for s in a.obs_names.astype(str)]
+    order = run_order(cond, conds)
+    ylim = (8, 25)
+
+    fig, axes = plt.subplots(1, 3, figsize=(fw(cfg), 62 * MM),
+                             width_ratios=[1.25, 1.25, 1])
+    for ax, mat, title, letter in [
+            (axes[0], m["lognorm"], "Before normalisation", "A"),
+            (axes[1], m["normalized"], "After normalisation", "B")]:
+        boxes(ax, [mat[i][np.isfinite(mat[i])] for i in order],
+              [cc[cond[i]] for i in order], np.arange(len(order)))
+        run_axis(ax, names, order)
+        ax.set_ylim(*ylim)
+        minor_y(ax)
+        ax.set_title(title, fontsize=7.5, loc="left", pad=10)
+        block_labels(ax, cond, order, cc, y=1.015)
+        panel(ax, letter, (-0.22, 1.20))
+    axes[0].set_ylabel("Protein quantity [log2]")
+
+    ax = axes[2]
+    pos, cols, data, ticks = [], [], [], []
+    for k, c in enumerate(conds):
+        sel = cond == c
+        data += [m["X"][sel][~imp[sel]], m["X"][sel][imp[sel]]]
+        cols += [cc[c], "white"]
+        pos += [2 * k, 2 * k + 0.72]
+        ticks.append(2 * k + 0.36)
+    bp = boxes(ax, data, cols, pos, width=0.62)
+    for j in (1, 3, 5):
+        bp["boxes"][j].set(edgecolor=cc[conds[j // 2]], linewidth=0.8)
+        bp["medians"][j].set(color=cc[conds[j // 2]])
+    ax.set_xticks(ticks)
+    ax.set_xticklabels(conds, fontsize=7)
+    ax.set_xlabel("Condition")
+    ax.set_xlim(-0.8, 2 * len(conds) - 0.5)
+    ax.set_ylim(*ylim)
+    minor_y(ax)
+    ax.set_title("Analysis matrix", fontsize=7.5, loc="left", pad=10)
+    ax.text(pos[0] - 0.32, np.percentile(data[0], 95) + 0.4, "measured",
+            ha="left", va="bottom", fontsize=6)
+    ax.text(pos[1], np.percentile(data[1], 5) - 0.5, "imputed",
+            ha="center", va="top", fontsize=6)
+    panel(ax, "C", (-0.28, 1.20))
+
+    fig.subplots_adjust(left=0.075, right=0.99, top=0.84, bottom=0.26, wspace=0.30)
+    save(fig, out, "M2_preprocessing", cfg,
+         "**Protein quantity distributions through preprocessing.** (A) `layers['lognorm']`, "
+         "log2 of the filtered, censored, rolled-up quantities, before normalisation. "
+         "(B) `layers['normalized']`, after ProteoFlux's median equalisation, which is a "
+         "single additive shift per run. (C) the analysis matrix `X`, with measured and "
+         "`lc_conmed`-imputed values separated and pooled within each condition. A and B use "
+         "measured values only. Boxes are median and interquartile range, whiskers the "
+         "5th-95th percentiles. Equalising the medians makes runs comparable on this scale "
+         "but does not make them equally reliable: each run's reference is its own observed "
+         "set, which differs between runs.", man)
+
+
+def m3_pca(a, cfg, out, man, pfx):
+    """Is the separation of WT, A and B a property of measurement or of imputation?"""
+    conds, cc = cfg["conditions"], cfg["figures"]["condition_colors"]
+    red = cfg["figures"]["annotation_red"]
+    m = pfx.matrices(a)
+    cond = a.obs["CONDITION"].astype(str).to_numpy()
+    names = np.array([s.split("_")[0] for s in a.obs_names.astype(str)])
+    pct = 100 * np.isnan(m["raw"]).mean(axis=1)
+    cc_mask = pfx.complete_case_mask(a)
+    keep8 = names != "008"
+    mk = {c: s for c, s in zip(conds, ["o", "^", "s"])}
+
+    runs = [
+        ("QC matrix\n(layers['centered'])", m["centered"], None,
+         f"centered | n={a.n_vars} | QC fill | 15 runs"),
+        ("Analysis matrix X\n(lc_conmed imputed)", m["X"], None,
+         f"X | n={a.n_vars} | imputed | 15 runs"),
+        ("Measured only\n(complete case)", m["normalized"][:, cc_mask], None,
+         f"normalized | n={int(cc_mask.sum())} | no imputation | 15 runs"),
+        ("Measured only,\n008 held out", m["normalized"][keep8][:, cc_mask], keep8,
+         f"normalized | same n={int(cc_mask.sum())} | 14 runs"),
+    ]
+    fig, axes = plt.subplots(1, 4, figsize=(fw(cfg), 72 * MM))
+    for ax, (title, mat, keep, pv), letter in zip(axes, runs, "ABCD"):
+        g = cond if keep is None else cond[keep]
+        mi = pct if keep is None else pct[keep]
+        nm = names if keep is None else names[keep]
+        meta, sc = pfx.pca_summary(mat, g, mi, title, n_perm=9999, seed=0)
+        for c in conds:
+            s = g == c
+            ax.plot(sc[s, 0], sc[s, 1], ls="none", marker=mk[c], ms=3.6,
+                    mfc=cc[c], mec="white", mew=0.4)
+        for k in range(len(nm)):
+            ax.annotate(nm[k], (sc[k, 0], sc[k, 1]), xytext=(2.4, 1.8),
+                        textcoords="offset points", fontsize=5.0)
+        ax.set_xlabel(f"PC1 [{meta['pc1_var_pct']:.1f}% of variance]")
+        ax.set_title(f"{title}\nsilhouette {meta['silhouette_condition']:.2f} | "
+                     f"p {meta['permanova_p']:.3g}", fontsize=6.2, loc="left", pad=6)
+        prov(ax, pv, y=-0.30)
+        minor_x(ax); minor_y(ax)
+        panel(ax, letter, (-0.32, 1.34))
+    axes[0].set_ylabel("PC2 [% of variance]")
+    for c, (fx, fy) in zip(conds, [(0.30, 0.97), (0.30, 0.88), (0.30, 0.79)]):
+        axes[0].text(fx, fy, c, transform=axes[0].transAxes, fontsize=7,
+                     color=cc[c], ha="left", va="top")
+    fig.subplots_adjust(left=0.075, right=0.99, top=0.76, bottom=0.34, wspace=0.40)
+    save(fig, out, "M3_pca", cfg,
+         "**What separates the conditions.** PCA of the same 15 runs under four "
+         "representations, with condition separation quantified by silhouette on PC1-2 and "
+         "PERMANOVA (9999 permutations). (A) the matrix ProteoFlux's own stored PCA was built "
+         "on, which is `layers['centered']`, not the differential-analysis matrix. (B) the "
+         "imputed matrix `X` that limma was fitted on. (C) only proteins measured in all 15 "
+         "runs, nothing imputed. (D) the same proteins with run 008 held out, a sensitivity "
+         "check, not an exclusion. Conditions cluster only in B; on measured values they "
+         "barely separate, and with 008 held out the effect is no longer significant. PCA "
+         "describes similarity and identifies no cause.", man)
+
+
+def m4_volcano(a, cfg, out, man, pfx):
+    """How does ProteoFlux significance relate to measurement coverage?"""
+    red = cfg["figures"]["annotation_red"]
+    thr = float(cfg["qvalue_threshold"])
+    ev = pfx.evidence_tiers(a, cfg)
+    xlim = np.ceil(np.nanmax(np.abs(ev.log2fc.to_numpy())) * 2) / 2
+    ylim = np.ceil(np.nanmax(-np.log10(np.clip(ev.qvalue.to_numpy(), 1e-300, None)))) + 0.5
+
+    fig, axes = plt.subplots(1, 3, figsize=(fw(cfg), 68 * MM), sharex=True, sharey=True)
+    for ax, cn, letter in zip(axes, cfg["contrasts"], "ABC"):
+        s = ev[ev.contrast == cn]
+        y = -np.log10(np.clip(s.qvalue.to_numpy(), 1e-300, None))
+        coverage_scatter(ax, s.log2fc.to_numpy(), y,
+                         coverage_class(s.min_observed.to_numpy()), cfg)
+        ax.axhline(-np.log10(thr), color=red, lw=0.6, ls=(0, (3, 2)), zorder=1)
+        a_, b_ = cn.split("_vs_")
+        ax.set_xlabel(f"log2 fold change, {a_} $-$ {b_}")
+        ax.set_title(cn.replace("_vs_", " vs "), fontsize=7.5, loc="left", pad=6)
+        ax.set_xlim(-xlim, xlim); ax.set_ylim(-0.6, ylim)
+        minor_x(ax); minor_y(ax)
+        panel(ax, letter, (-0.17 if letter != "A" else -0.26, 1.16))
+    axes[0].set_ylabel("ProteoFlux q-value [$-$log10]")
+    axes[-1].text(xlim * 0.97, -np.log10(thr) + 0.45, f"q = {thr}", ha="right",
+                  va="bottom", fontsize=6, color=red)
+    fig.legend(handles=coverage_handles(cfg), loc="lower center", ncol=3,
+               fontsize=6.5, bbox_to_anchor=(0.5, -0.02), handletextpad=0.4,
+               columnspacing=1.6)
+    fig.subplots_adjust(left=0.075, right=0.99, top=0.86, bottom=0.30, wspace=0.10)
+    save(fig, out, "M4_volcano", cfg,
+         "**ProteoFlux differential abundance against measurement coverage.** Fold changes "
+         "and q-values are ProteoFlux's own `varm['log2fc']` and `varm['q_ebayes']` "
+         "(moderated eBayes), plotted exactly as exported. Each of the 3582 protein groups is "
+         "marked by how many of the 5 replicates were measured in the *weaker* of the two "
+         "conditions, the smaller of the two condition-specific counts rather than the "
+         "workbook's `Observed_<contrast>` column, which is the maximum. Axes are shared and "
+         "nothing is clipped. Significance and measurement evidence are encoded separately, "
+         "by vertical position and by fill: the points with the smallest q-values are "
+         "overwhelmingly those with no measurement at all in one condition. A very small "
+         "q-value here is not evidence of a reliable measurement.", man)
+
+
+def m5_method_comparison(a, cfg, out, man, pfx, master, comp):
+    """Does a missing-aware model support the original differential results?"""
+    red = cfg["figures"]["annotation_red"]
+    neutral = cfg["figures"]["neutral"]
+    thr = float(cfg["qvalue_threshold"])
+    cols = [cfg["figures"]["condition_colors"][c] for c in cfg["conditions"]]
+
+    fig, axes = plt.subplots(1, 3, figsize=(fw(cfg), 70 * MM),
+                             width_ratios=[1.15, 1, 1])
+
+    ax = axes[0]
+    t = master[master.contrast == "A_vs_WT"]
+    coverage_scatter(ax, t.pf_log2fc.to_numpy(),
+                     t.proda_normA_all15_log2fc.to_numpy(),
+                     coverage_class(t.min_observed.to_numpy()), cfg)
+    lim = 10
+    ax.plot([-lim, lim], [-lim, lim], color=red, lw=0.6, ls=(0, (3, 2)), zorder=1)
+    ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim); ax.set_aspect("equal")
+    ax.set_xlabel("ProteoFlux log2FC")
+    ax.set_ylabel("proDA log2FC")
+    ax.set_title("A vs WT, same normalisation and runs", fontsize=7, loc="left", pad=6)
+    minor_x(ax); minor_y(ax)
+    prov(ax, "all 3582 proteins | NA kept for proDA\n15 runs", y=-0.26)
+    panel(ax, "A", (-0.28, 1.16))
+
+    ax = axes[1]
+    xs = np.arange(len(cfg["contrasts"]))
+    for j, (col, lab, colr) in enumerate([
+            ("pf", "ProteoFlux", "black"),
+            ("robust", "proDA, 3+ of 4", cfg["figures"]["coverage_colors"]["one_zero"])]):
+        vals = []
+        for cn in cfg["contrasts"]:
+            t = master[master.contrast == cn]
+            vals.append(int(t.pf_significant.sum()) if col == "pf"
+                        else int((t.n_proda_significant >= 3).sum()))
+        ax.bar(xs + (j - 0.5) * 0.36, vals, width=0.33, color=colr, linewidth=0)
+        for xi, v in zip(xs, vals):
+            ax.text(xi + (j - 0.5) * 0.36, v + 28, str(v), ha="center",
+                    fontsize=6, color=colr)
+        ax.text(0.60, 0.97 - 0.09 * j, lab, transform=ax.transAxes, fontsize=6,
+                color=colr, ha="left", va="top")
+    ax.set_xticks(xs)
+    ax.set_xticklabels([c.replace("_vs_", "\nvs ") for c in cfg["contrasts"]], fontsize=6)
+    ax.set_xlabel("Contrast")
+    ax.set_ylabel(f"Proteins with q < {thr}")
+    zero_based(ax, 1300)
+    prov(ax, "common universe: all 3582 proteins\nBH within each analysis and contrast",
+         y=-0.46)
+    panel(ax, "B", (-0.30, 1.16))
+
+    ax = axes[2]
+    b = pd.read_csv(cfg["output_dir"] / "differential" / "complete_case_benchmark.csv")
+    xs = np.arange(len(b))
+    for j, (col, lab, colr) in enumerate([
+            ("ttest_bh_q_lt_005", "t-test", neutral),
+            ("proda_bh_q_lt_005_matched_universe", "proDA", cols[1]),
+            ("proteoflux_q_lt_005", "ProteoFlux", "black")]):
+        ax.bar(xs + (j - 1) * 0.27, b[col].to_numpy(), width=0.25,
+               color=colr, linewidth=0)
+        for xi, v in zip(xs, b[col].to_numpy()):
+            ax.text(xi + (j - 1) * 0.27, v + 10, str(int(v)), ha="center",
+                    fontsize=5.8, color=colr)
+        ax.text(0.50, 0.97 - 0.09 * j, lab, transform=ax.transAxes, fontsize=5.8,
+                color=colr, ha="left", va="top")
+    ax.set_xticks(xs)
+    ax.set_xticklabels([c.replace("_vs_", "\nvs ") for c in b.contrast], fontsize=6)
+    ax.set_xlabel("Contrast")
+    ax.set_ylabel(f"Proteins with q < {thr}")
+    zero_based(ax, 520)
+    ax.set_xlabel("Contrast")
+    ax.set_title("Proteins measured in all 15 runs", fontsize=7, loc="left", pad=6)
+    prov(ax, f"n={int(b.n_complete_case.iloc[0])} | nothing imputed\nBH over the same set",
+         y=-0.42)
+    panel(ax, "C", (-0.30, 1.16))
+
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.86, bottom=0.34, wspace=0.52)
+    save(fig, out, "M5_method_comparison", cfg,
+         "**ProteoFlux against a missing-aware model.** (A) fold changes for A vs WT from "
+         "ProteoFlux and from proDA on the same normalisation and the same runs, so the only "
+         "difference is how missing values are handled; agreement is close where both sides "
+         "were measured and breaks down where one was not. (B) significant proteins per "
+         "analysis over a common universe of all 3582 protein groups, BH applied within each "
+         "analysis and contrast; counts are shown for completeness and are not a measure of "
+         "model quality. (C) the control that settles whether proDA is merely conservative: "
+         "on proteins measured in every run, where no model handles a missing value, an "
+         "ordinary two-sample t-test and proDA agree, and both are far below ProteoFlux. The "
+         "excess is therefore present even where nothing was imputed.", man)
+
+
+def m6_examples(a, cfg, out, man, pfx, master):
+    """What do the measurements behind these statistics actually look like?"""
+    conds, cc = cfg["conditions"], cfg["figures"]["condition_colors"]
+    m = pfx.matrices(a)
+    norm = m["normalized"]
+    cond = a.obs["CONDITION"].astype(str).to_numpy()
+    names = [s.split("_")[0] for s in a.obs_names.astype(str)]
+    order = run_order(cond, conds)
+    ids = pd.Index(a.var_names.astype(str))
+    t = master[master.contrast == "A_vs_WT"].set_index("protein_id").reindex(ids)
+
+    def pick(mask, by, largest=True):
+        c = np.flatnonzero(mask & np.isfinite(by))
+        return None if c.size == 0 else c[np.argsort(by[c])[-1 if largest else 0]]
+
+    best_n = int(t.n_proda_significant.max())
+    chosen = [
+        (f"Significant in {best_n} of 4\nproDA analyses",
+         pick((t.n_proda_significant == best_n).to_numpy(),
+              np.abs(t.proda_normA_all15_log2fc.to_numpy()))),
+        ("Normalisation-sensitive",
+         pick((t.sensitivity_label == "normalisation-sensitive").to_numpy(),
+              np.abs(t.norm_sensitivity.to_numpy()))),
+        ("Sample-008-sensitive",
+         pick((t.sensitivity_label == "sample-008-sensitive").to_numpy(),
+              np.abs(t.sample008_sensitivity_normA.to_numpy()))),
+        ("ProteoFlux only,\nnot proDA",
+         pick(t.pf_significant.to_numpy() & (t.n_proda_significant == 0).to_numpy(),
+              -t.pf_qvalue.to_numpy())),
+    ]
+    fig, axes = plt.subplots(1, 4, figsize=(fw(cfg), 78 * MM))
+    floor = np.nanmin(norm) - 1.6
+    for ax, (title, idx), letter in zip(axes, chosen, "ABCD"):
+        if idx is None:
+            ax.set_axis_off()
+            continue
+        for k, i in enumerate(order):
+            v = norm[i, idx]
+            if np.isfinite(v):
+                ax.plot(k, v, ls="none", marker="o", ms=4, mfc=cc[cond[i]],
+                        mec="white", mew=0.4)
+            else:
+                ax.plot(k, floor, ls="none", marker="o", ms=4, mfc="white",
+                        mec=cc[cond[i]], mew=0.7)
+        ax.axhline(floor + 0.9, color="#CCCCCC", lw=0.6, ls=(0, (2, 2)))
+        ax.text(len(order) - 0.3, floor + 1.25, "not detected", fontsize=5.4,
+                color="#6E6E6E", ha="right", va="bottom")
+        run_axis(ax, names, order)
+        ax.set_ylim(floor - 1.0, np.nanmax(norm[:, idx]) + 1.2)
+        gene = str(a.var["GENE_NAMES"].iloc[idx]).split(";")[0][:16]
+        ax.set_title(f"{title}\n{gene}", fontsize=6.3, loc="left", pad=8)
+        r = t.iloc[idx]
+        ax.text(0.03, 0.16,
+                f"ProteoFlux  {r.pf_log2fc:+.2f}  q={r.pf_qvalue:.1e}\n"
+                f"proDA normA {r.proda_normA_all15_log2fc:+.2f}  "
+                f"q={r.proda_normA_all15_qvalue:.1e}\n"
+                f"{int(r.unique_peptides)} precursors",
+                transform=ax.transAxes, va="bottom", fontsize=5.2)
+        block_labels(ax, cond, order, cc, y=1.015)
+        minor_y(ax)
+        panel(ax, letter, (-0.34, 1.32))
+    axes[0].set_ylabel("Measured protein quantity [log2]")
+    fig.text(0.075, 0.03,
+             "Only measured values are plotted (layers['normalized']). Open circles mark "
+             "runs with no measurement; imputed values are never shown.",
+             fontsize=6.0, color="#5A5A5A", ha="left", va="bottom")
+    fig.subplots_adjust(left=0.075, right=0.99, top=0.74, bottom=0.25, wspace=0.36)
+    save(fig, out, "M6_examples", cfg,
+         "**Four protein groups, chosen by rule from the A vs WT contrast.** The largest "
+         "effect among those significant in the greatest number of proDA analyses any "
+         "protein achieves; the most normalisation-sensitive; the most sample-008-sensitive; "
+         "and the ProteoFlux hit with the smallest q-value that no proDA analysis calls "
+         "significant. Points are measured values only; open circles mark runs with no "
+         "measurement. Panel D is sparse because the protein was barely measured - that "
+         "sparsity is the explanation for the disagreement.", man)
+
+
+# --------------------------------------------------------------------------- #
+# SUPPLEMENTARY DIAGNOSTICS
+# --------------------------------------------------------------------------- #
+def s1_correlation(a, cfg, out, man, pfx):
+    """Do runs resemble each other by condition, on measured values alone?"""
+    conds, cc = cfg["conditions"], cfg["figures"]["condition_colors"]
+    neutral = cfg["figures"]["neutral"]
+    m = pfx.matrices(a)
+    cond = a.obs["CONDITION"].astype(str).to_numpy()
+    names = [s.split("_")[0] for s in a.obs_names.astype(str)]
+    order = run_order(cond, conds)
+    fixed = pfx.complete_case_mask(a)
+    n = a.n_obs
+    Cfull = np.corrcoef(m["normalized"][:, fixed])
+    C = Cfull[np.ix_(order, order)]
+    off = C[np.triu_indices(n, 1)]
+    vmin, vmax = np.floor(off.min() * 50) / 50, np.ceil(off.max() * 50) / 50
+    shown = C.copy()
+    np.fill_diagonal(shown, np.nan)
+
+    fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 72 * MM), width_ratios=[1.45, 1])
+    ax = axes[0]
+    im = ax.imshow(shown, cmap=sequential_cmap(cfg), vmin=vmin, vmax=vmax)
+    ax.set_xticks(range(n)); ax.set_yticks(range(n))
+    ax.set_xticklabels([names[i] for i in order], rotation=90, fontsize=6)
+    ax.set_yticklabels([names[i] for i in order], fontsize=6)
+    for lab, i in zip(ax.get_xticklabels(), order):
+        lab.set_color(cc[cond[i]])
+    for lab, i in zip(ax.get_yticklabels(), order):
+        lab.set_color(cc[cond[i]])
+    for k in range(1, n):
+        if cond[order[k]] != cond[order[k - 1]]:
+            ax.axhline(k - 0.5, color="white", lw=1.2)
+            ax.axvline(k - 0.5, color="white", lw=1.2)
+    ax.tick_params(length=0)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    ax.set_xlabel("MS run")
+    cb = fig.colorbar(im, ax=ax, fraction=0.045, pad=0.03)
+    cb.set_label(f"Pearson r  ({vmin:.2f}-{vmax:.2f})", fontsize=7)
+    cb.outline.set_visible(False)
+    cb.ax.tick_params(labelsize=6, length=2.5, width=0.75, direction="out")
+    panel(ax, "A", (-0.26, 1.06))
+
+    ax = axes[1]
+    rng = np.random.default_rng(0)
+    within = {c: [] for c in conds}
+    between = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            (within[cond[i]] if cond[i] == cond[j] else between).append(Cfull[i, j])
+    cols = [(0, "between", np.array(between), neutral)] + \
+           [(k + 1, c, np.array(within[c]), cc[c]) for k, c in enumerate(conds)]
+    for x, lab, v, col in cols:
+        ax.plot(x + rng.uniform(-0.17, 0.17, v.size), v, ls="none", marker="o",
+                ms=2.6, mfc=col, mec="white", mew=0.25, alpha=0.9, zorder=3)
+        ax.plot([x - 0.3, x + 0.3], [np.median(v)] * 2, color="black", lw=1.0, zorder=4)
+    ax.set_xticks([c[0] for c in cols])
+    ax.set_xticklabels(["between" if c[0] == 0 else f"within\n{c[1]}" for c in cols],
+                       fontsize=6.5)
+    ax.set_xlim(-0.6, len(cols) - 0.4)
+    ax.set_ylabel("Pearson r")
+    ax.set_xlabel("Run pairs")
+    minor_y(ax)
+    panel(ax, "B", (-0.34, 1.06))
+    med = {("between" if x == 0 else f"within {lab}"): float(np.median(v))
+           for x, lab, v, _ in cols}
+    fig.subplots_adjust(left=0.085, right=0.985, top=0.93, bottom=0.22, wspace=0.52)
+    save(fig, out, "S1_correlation", cfg,
+         f"**Between-run correlation on measured values.** Pearson r over the "
+         f"{int(fixed.sum())} protein groups measured in all 15 runs, from "
+         "`layers['normalized']`, so every value uses the same proteins and no imputed value "
+         "enters. (A) all run pairs on a single-hue scale, dark meaning more similar; the "
+         f"r = 1 diagonal is left blank and the scale spans {vmin:.2f}-{vmax:.2f}, the range "
+         "the off-diagonal values occupy, so small differences are visually expanded. (B) the "
+         "same 105 pairwise values split into 30 within-condition and 75 between-condition "
+         "pairs, with medians: " + ", ".join(f"{k} {v:.3f}" for k, v in med.items()) +
+         ". Within-WT is the lowest of the four, pulled down by run 002, and the conditions "
+         "do not separate. Note the pairs are not independent - each run appears in 14 of "
+         "them - so these distributions are descriptive, not a test.", man)
+
+
+def s2_detection(a, cfg, out, man, pfx):
+    """Is condition A's extra missingness explained by protein abundance?"""
+    conds, cc = cfg["conditions"], cfg["figures"]["condition_colors"]
+    obs = pfx.observed_counts(a, conds)
+    det = pfx.detection_by_abundance(a, conds, reference="WT")
+
+    fig, axes = plt.subplots(1, 3, figsize=(fw(cfg), 62 * MM))
+
+    ax = axes[0]
+    for c in conds:
+        cum = [100 * (obs[c] >= k).mean() for k in range(1, 6)]
+        ax.plot(range(1, 6), cum, marker="o", ms=3, color=cc[c], lw=0.9)
+        ax.text(5.10, cum[-1] + {"WT": -3.2, "A": 0.0, "B": 3.2}[c], c,
+                fontsize=7, color=cc[c], va="center")
+    ax.set_xticks(range(1, 6))
+    ax.set_xlim(0.8, 5.6)
+    ax.set_xlabel("Observed in at least k replicates")
+    ax.set_ylabel("Protein groups [%]")
+    zero_based(ax, 100)
+    prov(ax, "layers['raw'] | n=3582 | 15 runs", y=-0.34)
+    panel(ax, "A", (-0.28, 1.14))
+
+    ax = axes[1]
+    for c in conds:
+        ax.plot(det.ref_mid, det[f"detected_pct_{c}"], marker="o", ms=3,
+                color=cc[c], lw=0.9)
+        ax.text(det.ref_mid.iloc[0] - 0.4, det[f"detected_pct_{c}"].iloc[0], c,
+                fontsize=7, color=cc[c], va="center", ha="right")
+    ax.set_xlabel("WT abundance decile [log2]")
+    ax.set_ylabel("Detected [%]")
+    zero_based(ax, 105)
+    ax.set_xlim(det.ref_mid.min() - 2.2, det.ref_mid.max() + 0.6)
+    minor_x(ax)
+    prov(ax, "binned by WT mean, so a protein's bin does\nnot depend on detection in the "
+             "condition scored", y=-0.34)
+    panel(ax, "B", (-0.30, 1.14))
+
+    ax = axes[2]
+    pat = {}
+    for _, r in obs.iterrows():
+        key = tuple(int(r[c] > 0) for c in conds)
+        pat[key] = pat.get(key, 0) + 1
+    keys = sorted(pat, key=lambda t: -pat[t])
+    labels = ["+".join(c for c, b in zip(conds, t) if b) or "none" for t in keys]
+    vals = [pat[t] for t in keys]
+    colr = [cc[l] if l in cc else "black" for l in labels]
+    y = np.arange(len(keys))[::-1]
+    ax.barh(y, vals, color=colr, height=0.62, linewidth=0)
+    ax.set_yticks(y); ax.set_yticklabels(labels, fontsize=6.5)
+    ax.set_xscale("log")
+    ax.set_xlabel("Protein groups [count, log scale]")
+    for yi, v in zip(y, vals):
+        ax.text(v * 1.18, yi, str(v), va="center", fontsize=6)
+    ax.set_xlim(1, max(vals) * 4)
+    ax.tick_params(axis="y", length=0)
+    prov(ax, "detected = at least one observed value\nin that condition", y=-0.34)
+    panel(ax, "C", (-0.34, 1.14))
+
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.90, bottom=0.30, wspace=0.52)
+    save(fig, out, "S2_detection", cfg,
+         "**Detection coverage.** (A) the share of the proteome reaching at least k "
+         "observations in each condition. (B) detection rate against abundance estimated "
+         "from WT alone, so a protein's bin does not depend on detection in the condition "
+         "being scored: B tracks WT at every level while A falls far below both until the "
+         "most abundant decile, so A's extra missingness is not explained by its proteins "
+         "being less abundant. A genuine global abundance reduction in A would look the "
+         "same, because median normalisation removes any global scale change. (C) which "
+         "conditions each protein is seen in at all; no protein is detected only in A.", man)
+
+
+def s3_normalisation(a, cfg, out, man, pfx, offs, comp):
+    """How much do the estimated effects depend on the normalisation reference?"""
+    cc = cfg["figures"]["condition_colors"]
+    neutral = cfg["figures"]["neutral"]
+    red = cfg["figures"]["annotation_red"]
+    conds = cfg["conditions"]
+    cond = a.obs["CONDITION"].astype(str).to_numpy()
+    m = pfx.matrices(a)
+    fixed = pfx.complete_case_mask(a)
+    order_idx = [i for c in conds for i in offs.index[offs.condition == c]]
+
+    fig, axes = plt.subplots(1, 3, figsize=(fw(cfg), 66 * MM))
+
+    ax = axes[0]
+    x = np.arange(len(order_idx))
+    ax.bar(x - 0.19, offs.offset_A_proteoflux.to_numpy()[order_idx], width=0.34,
+           color="black", linewidth=0)
+    ax.bar(x + 0.19, offs.offset_B_shared.to_numpy()[order_idx], width=0.34,
+           color=neutral, linewidth=0)
+    ax.axhline(0, color="black", lw=0.75)
+    ax.set_xticks(x)
+    ax.set_xticklabels([str(offs.loc[i, "sample"]) for i in order_idx],
+                       rotation=90, fontsize=6)
+    ax.set_xlabel("MS run")
+    ax.set_ylabel("Normalisation offset [log2]")
+    ax.set_xlim(-0.7, len(order_idx) - 0.3)
+    minor_y(ax)
+    ax.text(0.03, 0.12, "ProteoFlux", transform=ax.transAxes, fontsize=6, color="black")
+    ax.text(0.03, 0.04, "shared-protein", transform=ax.transAxes, fontsize=6, color=neutral)
+    prov(ax, "offsets from log2 layers['lognorm']\n15 runs", y=-0.52)
+    panel(ax, "A", (-0.26, 1.14))
+
+    ax = axes[1]
+    gaps = (np.nanmedian(np.log2(m["raw"]), axis=1)
+            - np.nanmedian(np.log2(m["raw"])[:, fixed], axis=1))
+    order = run_order(cond, conds)
+    for k, i in enumerate(order):
+        ax.plot(k, gaps[i], ls="none", marker="o", ms=4, mfc=cc[cond[i]],
+                mec="white", mew=0.4)
+    ax.axhline(np.median(gaps), color=red, lw=0.6, ls=(0, (3, 2)))
+    names = [s.split("_")[0] for s in a.obs_names.astype(str)]
+    run_axis(ax, names, order)
+    ax.set_ylabel("Reference gap [log2]")
+    minor_y(ax)
+    prov(ax, "each run's own observed median minus its\nmedian over the shared set",
+         y=-0.52)
+    panel(ax, "B", (-0.30, 1.14))
+
+    ax = axes[2]
+    sub = comp[comp.subset == "all matched"]
+    xs = np.arange(len(sub))
+    ax.bar(xs, sub.sign_agreement_pct.to_numpy(), width=0.55, color="black", linewidth=0)
+    ax.set_xticks(xs)
+    ax.set_xticklabels([c.replace("_vs_", "\nvs ") for c in sub.contrast], fontsize=6.5)
+    ax.set_xlabel("Contrast")
+    ax.set_ylabel("Proteins keeping their sign [%]")
+    zero_based(ax, 105)
+    for xi, v in zip(xs, sub.sign_agreement_pct):
+        ax.text(xi, v + 2, f"{v:.0f}", ha="center", fontsize=6)
+    prov(ax, "condition-mean fold changes, observed\ncells only | all 3582 proteins", y=-0.52)
+    panel(ax, "C", (-0.34, 1.14))
+
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.90, bottom=0.36, wspace=0.50)
+    save(fig, out, "S3_normalisation", cfg,
+         "**Normalisation sensitivity.** (A) the per-run log2 offset each strategy applies: "
+         "ProteoFlux equalises each run's median over that run's own observed proteins, the "
+         "alternative over the proteins observed in all 15 runs. They agree for WT and B and "
+         "diverge for the low-coverage A runs. (B) why: each run's own observed median sits "
+         "about 1.1-1.35 log2 below its median over the shared set, but only 0.11 for run "
+         "008, whose low-abundance tail is absent, so equalising the former pushes "
+         "high-missingness runs down. (C) the consequence - the share of proteins whose fold "
+         "change keeps its sign between the two strategies. Neither normalisation is "
+         "established as correct; the alternative assumes the shared proteins are not "
+         "themselves shifted by treatment, which is untested.", man)
+
+
+def s4_significance_vs_evidence(a, cfg, out, man, pfx):
+    """Is statistical significance concentrated among sparsely measured proteins?"""
+    cc = cfg["figures"]["condition_colors"]
+    red = cfg["figures"]["annotation_red"]
+    cov_c = cfg["figures"]["coverage_colors"]
+    thr = float(cfg["qvalue_threshold"])
+    ev = pfx.evidence_tiers(a, cfg)
+    norm = pfx.matrices(a)["normalized"]
+    imp_frac = pd.Series(np.isnan(norm).mean(axis=0), index=a.var_names.astype(str))
+    cols = [cc["WT"], cc["A"], cc["B"]]
+    mks = ["o", "^", "s"]
+
+    fig, axes = plt.subplots(1, 3, figsize=(fw(cfg), 62 * MM))
+
+    ax = axes[0]
+    for cn, c, mk in zip(cfg["contrasts"], cols, mks):
+        s = ev[ev.contrast == cn]
+        ks = sorted(s.min_observed.unique())
+        ys = [100 * s[s.min_observed == k].significant.mean() for k in ks]
+        ax.plot(ks, ys, marker=mk, ms=3, color=c, lw=0.9)
+        ax.text(ks[-1] + 0.12, ys[-1], cn.replace("_vs_", " vs "), fontsize=6,
+                color=c, va="center")
+    ax.set_xlabel("Observed replicates, weaker condition")
+    ax.set_ylabel(f"Called significant [%]")
+    zero_based(ax, 105)
+    ax.set_xlim(-0.4, 6.8); ax.set_xticks(range(6))
+    prov(ax, f"ProteoFlux q < {thr} as exported\nnothing recomputed", y=-0.34)
+    panel(ax, "A", (-0.28, 1.14))
+
+    ax = axes[1]
+    bins = np.array([0, .001, .2, .4, .6, .8, 1.01])
+    for cn, c, mk in zip(cfg["contrasts"], cols, mks):
+        s = ev[ev.contrast == cn].set_index("feature")
+        f = imp_frac.loc[s.index].to_numpy()
+        xs, ys = [], []
+        for i in range(len(bins) - 1):
+            sel = (f >= bins[i]) & (f < bins[i + 1])
+            if sel.sum() < 10:
+                continue
+            xs.append(100 * (bins[i] + bins[i + 1]) / 2)
+            ys.append(100 * s.significant.to_numpy()[sel].mean())
+        ax.plot(xs, ys, marker=mk, ms=3, color=c, lw=0.9)
+    ax.set_xlabel("Imputed cells for that protein [%]")
+    ax.set_ylabel("Called significant [%]")
+    zero_based(ax, 105)
+    minor_x(ax)
+    prov(ax, "imputed = normalized NaN and X finite\nall 3582 proteins", y=-0.34)
+    panel(ax, "B", (-0.30, 1.14))
+
+    ax = axes[2]
+    rv = pd.Series(np.asarray(a.uns["residual_variance"], float),
+                   index=a.var_names.astype(str))
+    s = ev[ev.contrast == "A_vs_WT"].set_index("feature")
+    lo = s.min_observed.to_numpy()
+    rng = np.random.default_rng(0)
+    for j, (k, memb) in enumerate([("both_ge3", lo >= 3),
+                                   ("weaker_12", (lo >= 1) & (lo <= 2)),
+                                   ("one_zero", lo == 0)]):
+        v = rv.loc[s.index].to_numpy()[memb]
+        v = v[np.isfinite(v)]
+        filled = cfg["figures"]["coverage_filled"][k]
+        ax.plot(j + rng.uniform(-0.17, 0.17, v.size), v, ls="none",
+                marker=cfg["figures"]["coverage_markers"][k], ms=1.5,
+                mfc=cov_c[k] if filled else "none", mec=cov_c[k],
+                mew=0 if filled else 0.3, alpha=0.4, rasterized=True)
+        ax.plot([j - 0.3, j + 0.3], [np.median(v)] * 2, color=red, lw=1.0, zorder=5)
+    ax.set_xticks(range(3))
+    ax.set_xticklabels(["both\n$\\geq$3 of 5", "weaker\n1-2 of 5", "one\n0 of 5"],
+                       fontsize=6)
+    ax.set_xlabel("Observation coverage")
+    ax.set_ylabel("limma residual variance")
+    zero_based(ax, 1.2)
+    ax.set_xlim(-0.6, 2.6)
+    prov(ax, "A vs WT | red bar = median\ny-axis truncated at 1.2; maximum 4.32", y=-0.34)
+    panel(ax, "C", (-0.32, 1.14))
+
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.90, bottom=0.30, wspace=0.50)
+    save(fig, out, "S4_significance_vs_evidence", cfg,
+         "**Significance against measurement evidence, using ProteoFlux q-values exactly as "
+         "exported.** (A) the share of proteins called significant rises steeply as the "
+         "weaker condition of a contrast loses observations. (B) the same against the "
+         "fraction of a protein's cells that were imputed. (C) limma's residual variance "
+         "collapses for proteins with an unobserved condition, which is the mechanism: "
+         "`lc_conmed` fills a missing block from a narrow distribution below the detection "
+         "limit, leaving almost no within-condition spread and so a very small t "
+         "denominator. Nothing here is recomputed.", man)

@@ -102,6 +102,8 @@ figures:
   # masked cells (the r = 1 diagonal): neutral, clearly outside the ramp
   masked_cell: "#FFFFFF"
 
-  # Secondary (control) axis, and annotation-only emphasis colour.
-  secondary_grey: "#B3B3B3"
+  # Neutral ink for non-condition categories (e.g. "between conditions" pairs).
+  # Not a data hue: it carries no condition or coverage meaning.
+  neutral: "#767676"
+  # Annotation only: thresholds, guide lines, callouts. Never a data series.
   annotation_red: "#B02418"

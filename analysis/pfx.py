@@ -1,16 +1,20 @@
-"""Shared helpers for the ProteoFlux downstream QC audit.
+"""Core of the brusatol proteomics workflow: loading, alignment, statistics.
 
-Scope: load the existing ProteoFlux outputs, check they are mutually consistent,
-and derive *evidence* annotations. This module never recomputes a ProteoFlux
-statistic and never writes to an input file.
+One module for everything that reads the ProteoFlux outputs and computes a
+scientific quantity. Figures live in `pfxfig.py`; the four workflow scripts
+contain orchestration and reporting only.
+
+Nothing here recomputes a ProteoFlux statistic or writes to an input file.
 
 Field semantics follow the ProteoFlux docs (docs/RESULTS.md, v1.10.4):
 
   X                      normalized log2, imputed where configured
   layers['normalized']   after normalization, BEFORE imputation
-  layers['raw']          filtered/censored, rolled-up, linear
+  layers['lognorm']      log2 of `raw`, before normalization
+  layers['raw']          filtered, censored, directLFQ rolled-up, linear.
+                         NOT instrument-level measurements.
   layers['qvalue']       identification confidence, NOT differential significance
-  layers['spectral_counts'] distinct positive-signal precursor counts
+  layers['centered']     the separate QC matrix the stored PCA was built on
   varm[...]              features x contrasts, ordered by uns['contrast_names']
 
 The imputation mask is derived the way the docs prescribe: there is no exported
