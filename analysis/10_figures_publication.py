@@ -80,52 +80,73 @@ def run_axis(ax, names, order):
 
 # --------------------------------------------------------------------------- #
 def figR1_missingness(a, cfg, out, man):
-    """Q: how much of the proteome is missing, per run and per condition?"""
+    """Q: how much is missing per run and condition, and how deep did each run go?"""
     conds, cc = cfg["conditions"], cfg["figures"]["condition_colors"]
-    raw = pfqc.matrices(a)["raw"]
+    m = pfqc.matrices(a)
+    raw, ln = m["raw"], m["lognorm"]
     cond = a.obs["CONDITION"].astype(str).to_numpy()
     names = [s.split("_")[0] for s in a.obs_names.astype(str)]
     pct = 100 * np.isnan(raw).mean(axis=1)
+    med = np.array([np.nanmedian(ln[i]) for i in range(a.n_obs)])   # observed cells only
     order = [i for c in conds for i in range(a.n_obs) if cond[i] == c]
+    x = np.arange(len(order))
     ymax = 45
 
-    fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 56 * MM), width_ratios=[2.7, 1])
+    fig = plt.figure(figsize=(fw(cfg), 74 * MM))
+    gs = fig.add_gridspec(2, 2, width_ratios=[2.6, 1], height_ratios=[1, 1],
+                          left=0.075, right=0.985, top=0.90, bottom=0.14,
+                          hspace=0.34, wspace=0.30)
+    ax_a = fig.add_subplot(gs[0, 0])
+    ax_c = fig.add_subplot(gs[1, 0], sharex=ax_a)
+    ax_b = fig.add_subplot(gs[:, 1])
 
-    ax = axes[0]
-    ax.bar(np.arange(len(order)), pct[order], width=0.72,
-           color=[cc[cond[i]] for i in order], linewidth=0)
-    run_axis(ax, names, order)
-    ax.set_ylabel("Missing values [%]")
-    zero_based(ax, ymax)
-    block_labels(ax, cond, order, cc)
-    panel(ax, "A", (-0.10, 1.14))
+    # A - missingness per run
+    ax_a.bar(x, pct[order], width=0.72, color=[cc[cond[i]] for i in order], linewidth=0)
+    ax_a.set_ylabel("Missing values [%]")
+    zero_based(ax_a, ymax)
+    ax_a.set_xlim(-0.8, len(order) - 0.2)
+    ax_a.tick_params(labelbottom=False)
+    block_labels(ax_a, cond, order, cc)
+    panel(ax_a, "A", (-0.105, 1.18))
 
-    # per condition: every replicate shown, with the median, not a bar of the mean
-    ax = axes[1]
+    # C - how deep each run went, on its own axis rather than squeezed onto A's
+    for k, i in enumerate(order):
+        ax_c.plot(k, med[i], ls="none", marker="o", ms=4.2, mfc=cc[cond[i]],
+                  mec="white", mew=0.5)
+    ax_c.set_ylabel("Median protein\nquantity [log2]")
+    ax_c.set_ylim(15, 19)
+    minor_y(ax_c)
+    run_axis(ax_c, names, order)
+    panel(ax_c, "C", (-0.105, 1.12))
+
+    # B - every replicate per condition, with the median; no bar, no error bar
     rng = np.random.default_rng(0)
     for k, c in enumerate(conds):
         v = pct[cond == c]
-        ax.plot(k + rng.uniform(-0.13, 0.13, v.size), v, ls="none", marker="o",
-                ms=4, mfc=cc[c], mec="white", mew=0.5, zorder=3)
-        ax.plot([k - 0.28, k + 0.28], [np.median(v)] * 2, color=cc[c], lw=1.2, zorder=4)
-    ax.set_xticks(range(len(conds)))
-    ax.set_xticklabels(conds, fontsize=7)
-    ax.set_xlim(-0.6, len(conds) - 0.4)
-    ax.set_xlabel("Condition")
-    zero_based(ax, ymax)
-    panel(ax, "B", (-0.34, 1.14))
+        ax_b.plot(k + rng.uniform(-0.13, 0.13, v.size), v, ls="none", marker="o",
+                  ms=4, mfc=cc[c], mec="white", mew=0.5, zorder=3)
+        ax_b.plot([k - 0.28, k + 0.28], [np.median(v)] * 2, color=cc[c], lw=1.2, zorder=4)
+    ax_b.set_xticks(range(len(conds)))
+    ax_b.set_xticklabels(conds, fontsize=7)
+    ax_b.set_xlim(-0.6, len(conds) - 0.4)
+    ax_b.set_xlabel("Condition")
+    ax_b.set_ylabel("Missing values [%]")
+    zero_based(ax_b, ymax)
+    panel(ax_b, "B", (-0.30, 1.08))
 
-    fig.subplots_adjust(left=0.075, right=0.985, top=0.88, bottom=0.26, wspace=0.28)
     save(fig, out, "figR1_missingness",
          cfg,
-         "**Missing values per MS run.** Percentage of the 3582 protein groups with no "
-         "quantity in `layers['raw']` (filtered, censored, rolled-up protein quantities). "
-         "(A) every run, grouped by condition. (B) the same values per condition, each "
-         "replicate shown with the condition median as a bar; no mean or error bar is drawn, "
-         "so the spread is the data rather than a summary of it. Every missing value here "
-         "was filled by `lc_conmed` imputation in the matrix ProteoFlux fitted. Whether "
-         "condition A's excess reflects reduced abundance or reduced sensitivity is not "
-         "determined by these data.", man)
+         "**Missing values and depth per MS run.** (A) percentage of the 3582 protein groups "
+         "with no quantity in `layers['raw']` (filtered, censored, rolled-up protein "
+         "quantities), per run, grouped by condition. (B) the same values per condition, "
+         "every replicate shown with the condition median as a bar; no mean or error bar is "
+         "drawn, so the spread is the data rather than a summary of it. (C) the median "
+         "`log2` protein quantity of each run before normalisation, over measured cells only "
+         "- a depth measure that falls where missingness rises, most clearly for run 008. "
+         "Panels A and C share a run axis so the two can be read together. Every missing "
+         "value in A was filled by `lc_conmed` imputation in the matrix ProteoFlux fitted. "
+         "Whether condition A's excess reflects reduced abundance or reduced sensitivity is "
+         "not determined by these data.", man)
 
 
 def figR2_intensities(a, cfg, out, man):
@@ -299,6 +320,7 @@ def figR4_volcano(a, cfg, out, man):
     cov_c = cfg["figures"]["coverage_colors"]
     cov_m = cfg["figures"]["coverage_markers"]
     cov_l = cfg["figures"]["coverage_labels"]
+    cov_f = cfg["figures"]["coverage_filled"]
     red = cfg["figures"]["annotation_red"]
     thr = float(cfg["qvalue_threshold"])
     ev = pfqc.evidence_tiers(a, cfg)
@@ -318,8 +340,8 @@ def figR4_volcano(a, cfg, out, man):
             flag = k == "one_zero"
             ax.plot(s.log2fc.to_numpy()[sel], y[sel], ls="none", marker=cov_m[k],
                     ms=2.6 if flag else 2.1,
-                    mfc=cov_c[k] if flag else ("none" if k == "weaker_12" else cov_c[k]),
-                    mec=cov_c[k], mew=0.45 if k == "weaker_12" else 0,
+                    mfc=cov_c[k] if cov_f[k] else "none", mec=cov_c[k],
+                    mew=0 if cov_f[k] else 0.5,
                     alpha=0.9 if flag else 0.7,
                     zorder=3 if flag else 2, rasterized=True)
         ax.axhline(-np.log10(thr), color=red, lw=0.6, ls=(0, (3, 2)), zorder=1)
@@ -333,7 +355,7 @@ def figR4_volcano(a, cfg, out, man):
     axes[-1].text(xlim * 0.97, -np.log10(thr) + 0.45, f"q = {thr}", ha="right",
                   va="bottom", fontsize=6, color=red)
     fig.legend(handles=[Line2D([], [], marker=cov_m[k], ls="", ms=4,
-                               mfc="none" if k == "weaker_12" else cov_c[k],
+                               mfc=cov_c[k] if cov_f[k] else "none",
                                mec=cov_c[k], mew=0.6, label=cov_l[k])
                         for k in COV_ORDER],
                loc="lower center", ncol=3, fontsize=6.5, bbox_to_anchor=(0.5, -0.02),

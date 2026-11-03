@@ -93,29 +93,52 @@ def test_coverage_palette_does_not_reuse_the_condition_hues(cfg):
     assert not (cov & chromatic_conditions), "coverage must not reuse a condition hue"
 
 
-def test_coverage_palette_is_legible_and_distinct_from_the_conditions(cfg):
-    """Each coverage class must be separable in greyscale, under deuteranopia,
-    and against the page; and the flagged class must be the most prominent."""
+# the eight Okabe-Ito colours (Wong 2011, Nature Methods 8:441)
+OKABE_ITO = {"#000000", "#E69F00", "#56B4E9", "#009E73",
+             "#F0E442", "#0072B2", "#D55E00", "#CC79A7"}
+
+
+def test_every_data_colour_is_okabe_ito(cfg):
+    """No colour may be invented outside the project palette."""
+    f = cfg["figures"]
+    used = set(f["condition_colors"].values()) | set(f["coverage_colors"].values())
+    stray = {c for c in used if c.upper() not in OKABE_ITO}
+    assert not stray, f"not in the Okabe-Ito palette: {sorted(stray)}"
+
+
+def test_coverage_encodings_are_unique(cfg):
+    """Classes may share a hue, but the colour+fill+marker triple must differ."""
+    f = cfg["figures"]
+    enc = [(f["coverage_colors"][k], f["coverage_filled"][k], f["coverage_markers"][k])
+           for k in figpub.COV_ORDER]
+    assert len(set(enc)) == len(enc), f"two coverage classes share an encoding: {enc}"
+
+
+def test_distinct_coverage_colours_are_separable(cfg):
+    """Colour checks apply to the distinct hues actually used."""
     import validate_palette as vp
-    cols = [cfg["figures"]["coverage_colors"][k] for k in figpub.COV_ORDER]
-    lums = [vp.rel_lum(c) for c in cols]
-    gaps = [abs(lums[i] - lums[j]) for i in range(3) for j in range(i + 1, 3)]
-    assert min(gaps) >= 0.08, f"greyscale separation too small: {min(gaps):.3f}"
-    de = [vp.delta_e(cols[i], cols[j], "deutan")
-          for i in range(3) for j in range(i + 1, 3)]
-    assert min(de) >= 8.0, f"deuteranopia separation too small: {min(de):.1f}"
+    cols = sorted({cfg["figures"]["coverage_colors"][k] for k in figpub.COV_ORDER})
     for c in cols:
         assert vp.contrast(c, "#ffffff") >= 2.0, f"{c} too faint against white"
-    flagged = cfg["figures"]["coverage_colors"]["one_zero"]
-    others = [c for c in cols if c != flagged]
-    assert vp.contrast(flagged, "#ffffff") > min(vp.contrast(c, "#ffffff") for c in others), \
-        "the class with no measurement must not be the faintest"
+    for i in range(len(cols)):
+        for j in range(i + 1, len(cols)):
+            assert abs(vp.rel_lum(cols[i]) - vp.rel_lum(cols[j])) >= 0.08
+            assert vp.delta_e(cols[i], cols[j], "deutan") >= 8.0
 
 
-def test_coverage_markers_are_distinct(cfg):
-    m = cfg["figures"]["coverage_markers"]
-    assert m["one_zero"] not in (m["both_ge3"], m["weaker_12"]), \
-        "the flagged class needs its own shape as well as its own tone"
+def test_coverage_hues_are_not_condition_hues(cfg):
+    cond = {v.upper() for v in cfg["figures"]["condition_colors"].values()} - {"#000000"}
+    cov = {v.upper() for v in cfg["figures"]["coverage_colors"].values()}
+    assert not (cov & cond), "coverage must not reuse a chromatic condition hue"
+
+
+def test_the_flagged_class_is_not_the_faintest(cfg):
+    """A protein with no measurement in one condition must not recede."""
+    import validate_palette as vp
+    f = cfg["figures"]
+    assert f["coverage_filled"]["one_zero"], "the flagged class should be filled"
+    assert not f["coverage_filled"]["weaker_12"], "the middle class should be open"
+    assert vp.contrast(f["coverage_colors"]["one_zero"], "#ffffff") >= 3.0
 
 
 def test_annotation_red_is_not_used_for_any_data_series(cfg):

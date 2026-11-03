@@ -15,33 +15,40 @@ The old figures used **blue for condition A** and **blue again for "weakly obser
 the volcano, and amber for both condition B and "one side unobserved". Hue therefore meant
 two different things depending on which figure you were looking at.
 
-Coverage now uses neutral tones for the two well-measured classes and **one reserved
-accent** for the class with no measurement at all, so hue stays with condition:
+Everything is now **Okabe-Ito** (Wong 2011, *Nature Methods* 8:441). Conditions hold
+black, blue and orange. Of the five remaining entries, sky blue and vermillion sit too
+close to the condition hues, yellow is too faint against white (1.32:1), and the two
+survivors — bluish green `#009E73` and reddish purple `#CC79A7` — are only 0.036 apart in
+relative luminance (deuteranopia ΔE 7.6), so they cannot both carry a coverage class.
+
+Coverage therefore uses **one accent hue split by fill**, not a second hue:
 
 | Channel | Meaning | Values |
 |---|---|---|
 | Hue | condition, everywhere | WT `#000000`, A `#0072B2`, B `#E69F00` |
-| Tone + shape | observation coverage | both ≥3/5 `#000000` ●, weaker 1-2/5 `#9E9E9E` ○, one 0/5 `#AA4499` ◆ |
+| Fill + shape on one accent | observation coverage | both ≥3/5 black ●, weaker 1–2/5 `#CC79A7` ○, one 0/5 `#CC79A7` ◆ |
 | Red `#B02418` | annotation only (threshold lines) | never a data series |
 
-An all-grey three-step ramp was tried first and **rejected**: it put the class that most
-needs flagging at 1.67:1 contrast against white, and two greys were not separable at 2 pt.
-The replacement keeps the bulk neutral and spends one colour where it earns its place.
+Two earlier attempts were rejected on measurement, not taste. An all-grey three-step ramp
+put the class that most needs flagging at 1.67:1 against white, the faintest of the three.
+A follow-up used `#AA4499`, which is legible but is **not in the project palette**.
 
-Validated with `python validate_palette.py "#000000,#9E9E9E,#AA4499" --figure-spec`:
-worst greyscale luminance gap 0.150, worst deuteranopia ΔE 15.8, contrast against white
-21.0 / 2.7 / 5.3 to 1. `#AA4499` (Tol muted purple) is used for nothing else. The old
-`evidence_colors` keys are kept in `config.yaml`, marked deprecated, so the historical
+Validated with `python validate_palette.py "#000000,#CC79A7" --figure-spec`: greyscale
+luminance gap 0.293, deuteranopia ΔE 68.2, contrast against white 21.0 and 3.1 to 1. The
+old `evidence_colors` keys are kept in `config.yaml`, marked deprecated, so the historical
 figures still render identically.
 
----
+`#B02418` is kept for annotation because the figure specification reserves it for
+threshold lines and callouts; it is not a data series and never encodes a value. Say the
+word if you want that on Okabe-Ito vermillion `#D55E00` instead — the reason I did not
+is that vermillion is the closest entry to condition B's orange.
 
 ## figR1 — Missingness
 
 | Before (`fig01`) | After (`figR1`) |
 |---|---|
 | Panel B was a bar of the condition mean with SD, points on top | Panel B is the replicates and the median only — no bar, no error bar |
-| Secondary right axis carrying median intensity in grey squares | Removed — a second metric competing with the primary one |
+| Secondary right axis carrying median intensity in grey squares | Moved to its own panel C, sharing panel A's run axis |
 | "worst run" callout with leader line | Removed — a judgement the data do not support |
 | Value label printed on every bar | Removed — the axis already carries it |
 
@@ -51,10 +58,10 @@ was not something the brief asked to remove. What changed is that the condition 
 longer draws a mean and an error bar over the top of the data — the five replicates and
 their median *are* the summary.
 
-The secondary intensity information was dropped rather than moved: it is already in
-`results/qc/per_sample_qc.csv` and in `fig01`, and it was not needed to answer the
-question this figure asks. Run 008 is visible as the tallest bar without being
-singled out.
+The intensity information came back as **panel C**, which is where it belonged: its own
+axis stacked under the missingness bars and sharing their run axis, rather than a second
+scale competing inside panel A. Read together, run 008 is the tallest bar in A and the
+lowest point in C. Run 008 is visible without being singled out by an annotation.
 
 ## figR2 — Intensity distributions
 
@@ -105,7 +112,7 @@ well with the rest, and **the conditions do not form blocks**. The scale is expa
 
 | Before (`fig06`) | After (`figR4`) |
 |---|---|
-| Four classes, two of them reusing condition hues | Three coverage classes, neutral plus one reserved accent |
+| Four classes, two of them reusing condition hues | Three coverage classes: black, plus one Okabe-Ito accent split by fill |
 | Leader-line labels and a counts box inside each panel | None — the legend sits below the figure |
 | y-axis clipped at 1.16 × max | Shared axes across contrasts, nothing clipped |
 | Per-panel axis ranges | Identical ranges, so the contrasts are comparable |
@@ -149,8 +156,8 @@ All checks run by `test_figures_publication.py` (19 tests) and the verification 
 | Axes and labels describe the data | `layers['lognorm']`, `layers['normalized']` and `X` named explicitly; "protein quantity" not "raw intensity"; y-axis of figR4 states the statistics are ProteoFlux's. |
 | Missing and imputed values not misleading | figR1 plots missingness of `layers['raw']`, which equals the imputed fraction of `X` exactly. figR2 A/B use the 46613 measured cells only; panel C separates measured from imputed. figR3 contains **0** imputed cells. No figure draws an imputed value as a measurement. |
 | Nothing clipped | figR4 x and y limits verified to contain every point in all three contrasts. |
-| Readable at journal size | All four at 180 mm double column: figR1 180 × 56, figR2 180 × 62, figR3 180 × 72, figR4 180 × 68 mm. PDF/SVG/600-dpi PNG; `pdf.fonttype` 42 and `svg.fonttype` none, so text stays editable. Each rendered and inspected at size. |
-| Coverage palette legible | Flagged class `#AA4499` at 5.3:1 against white, with its own shape; greyscale gap ≥ 0.150, deuteranopia ΔE ≥ 15.8. Tested, including that the flagged class is not the faintest. |
+| Readable at journal size | All four at 180 mm double column: figR1 180 × 74, figR2 180 × 62, figR3 180 × 72, figR4 180 × 68 mm. PDF/SVG/600-dpi PNG; `pdf.fonttype` 42 and `svg.fonttype` none, so text stays editable. Each rendered and inspected at size. |
+| Coverage palette legible and in-palette | All data colours are Okabe-Ito, asserted by test. Distinct hues `#000000` and `#CC79A7`: greyscale gap 0.293, deuteranopia ΔE 68.2, contrast 21.0 and 3.1 to 1. The three classes have unique colour+fill+marker triples, and the flagged class is filled, diamond, and not the faintest. |
 | Historical figures preserved | `fig01`, `fig03`, `fig05`, `fig06` and the rest unchanged on disk and still regenerated by their original scripts. |
 
 ### What the figures deliberately do not say
