@@ -141,6 +141,35 @@ def test_the_flagged_class_is_not_the_faintest(cfg):
     assert vp.contrast(f["coverage_colors"]["one_zero"], "#ffffff") >= 3.0
 
 
+def test_sequential_scale_is_monotonic_and_anchored_on_the_palette(cfg):
+    """A continuous map cannot be built from 8 discrete colours, but its hue
+    should still come from the palette and its luminance must fall steadily."""
+    import matplotlib as mpl
+    import validate_palette as vp
+    stops = cfg["figures"]["sequential_stops"]
+    cm = mpl.colors.LinearSegmentedColormap.from_list("t", stops)
+    lum = [vp.rel_lum(mpl.colors.to_hex(cm(x))) for x in np.linspace(0, 1, 16)]
+    assert all(lum[i] > lum[i + 1] for i in range(len(lum) - 1)), \
+        "sequential scale must be monotonic in luminance"
+    assert lum[0] - lum[-1] > 0.7, "sequential scale spans too little luminance"
+    # the saturated anchor must be a tint/shade of one Okabe-Ito hue, not a new one
+    r, g, b = mpl.colors.to_rgb(stops[3])
+    ref = mpl.colors.to_rgb("#009E73")
+    hs = mpl.colors.rgb_to_hsv((r, g, b))[0]
+    assert abs(hs - mpl.colors.rgb_to_hsv(ref)[0]) < 0.05, \
+        "sequential ramp is not anchored on the Okabe-Ito bluish green"
+
+
+def test_masked_cell_tone_is_outside_the_sequential_ramp(cfg):
+    import matplotlib as mpl
+    import validate_palette as vp
+    stops = cfg["figures"]["sequential_stops"]
+    cm = mpl.colors.LinearSegmentedColormap.from_list("t", stops)
+    lightest = vp.rel_lum(mpl.colors.to_hex(cm(0.0)))
+    masked = vp.rel_lum(cfg["figures"]["masked_cell"])
+    assert masked > lightest, "masked cells must not look like a low-correlation cell"
+
+
 def test_annotation_red_is_not_used_for_any_data_series(cfg):
     red = cfg["figures"]["annotation_red"].lower()
     data_colours = {v.lower() for v in cfg["figures"]["condition_colors"].values()} | \

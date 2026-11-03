@@ -246,7 +246,9 @@ def figR3_correlation(a, cfg, out, man):
     fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 72 * MM), width_ratios=[1.45, 1])
 
     ax = axes[0]
-    cmap = mpl.colormaps["cividis"].with_extremes(bad="#FFFFFF")
+    cmap = mpl.colors.LinearSegmentedColormap.from_list(
+        "oi_sequential", cfg["figures"]["sequential_stops"])
+    cmap = cmap.with_extremes(bad=cfg["figures"]["masked_cell"])
     im = ax.imshow(shown, cmap=cmap, vmin=vmin, vmax=vmax)
     ax.set_xticks(range(n)); ax.set_yticks(range(n))
     ax.set_xticklabels([names[i] for i in order], rotation=90, fontsize=6)
@@ -257,8 +259,8 @@ def figR3_correlation(a, cfg, out, man):
         lab.set_color(cc[cond[i]])
     for k in range(1, n):
         if cond[order[k]] != cond[order[k - 1]]:
-            ax.axhline(k - 0.5, color="white", lw=1.0)
-            ax.axvline(k - 0.5, color="white", lw=1.0)
+            ax.axhline(k - 0.5, color="white", lw=1.2)
+            ax.axvline(k - 0.5, color="white", lw=1.2)
     ax.tick_params(length=0)
     for sp in ax.spines.values():
         sp.set_visible(False)

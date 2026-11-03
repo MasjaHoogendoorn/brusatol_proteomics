@@ -93,6 +93,15 @@ figures:
     both_ge3:  "both conditions $\\geq$3 of 5"
     weaker_12: "weaker condition 1-2 of 5"
     one_zero:  "one condition 0 of 5"
+  # Sequential scale for continuous maps (the correlation heatmap). A single-hue
+  # light-to-dark ramp anchored on Okabe-Ito bluish green #009E73, which no other
+  # scale uses. cividis was used before and rejected: its dark-blue-to-yellow
+  # endpoints read as condition A and condition B when set beside the
+  # condition-coloured run labels. Luminance falls monotonically 0.94 -> 0.04.
+  sequential_stops: ["#DFF3EC", "#9FD9C6", "#5CBFA0", "#1FA880", "#00795C", "#003D2E"]
+  # masked cells (the r = 1 diagonal): neutral, clearly outside the ramp
+  masked_cell: "#FFFFFF"
+
   # Secondary (control) axis, and annotation-only emphasis colour.
   secondary_grey: "#B3B3B3"
   annotation_red: "#B02418"
