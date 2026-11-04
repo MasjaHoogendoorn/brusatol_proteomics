@@ -210,7 +210,12 @@ table of counts.
 grey at their original coordinates alongside retained proteins at recomputed
 q-values. Two different q-value definitions in one coordinate system invites the
 reading that a removed protein *lost* significance, which is not what happened
-to it.
+to it. An intermediate version of the redesign kept those points in a paler
+grey, and for the refit grid drew them at their position in the no-filter
+refit. That was still wrong, for the same reason in a weaker form: a point in a
+panel implies it was part of that panel's analysis. **The grids now draw only
+the proteins each analysis actually tested.** Grey means tested and below a
+threshold, and nothing else.
 
 **F1 showed the global filter after the analysis had moved to the
 contrast-specific one.** Not wrong, but silently out of date.
@@ -261,8 +266,16 @@ one per model, so the evidence is still there for anyone who wants it.
   proteins, panel A counts hits, panel C measures estimate change. The caption
   names all three as distinct events.
 - **No axis truncation and no hidden points.** Volcano rows share limits taken
-  from the widest strategy in that row, so a filtered panel cannot look narrower
-  than it is.
+  from the widest strategy in that row, computed over the points actually drawn,
+  so a filtered panel cannot look narrower than it is and nothing is clipped.
+- **One analysis per panel.** A volcano contains exactly the proteins its own
+  fit tested. Proteins a filter removed are absent, not faded, because a drawn
+  point reads as a tested point. Each panel states how many were tested and how
+  many were significant, so a shrinking cloud cannot be mistaken for a shrinking
+  result.
+- **Colour carries direction.** A protein clearing both thresholds takes the
+  colour of the condition it is higher in, so hue still means condition and the
+  asymmetry of a contrast is visible without reading the axis.
 - **Headlines are tested.** `tests/test_figures.py` re-derives each headline's
   claim from the analysis tables and fails if it stops being true. A declarative
   title is a claim, and a claim in this project has to be checkable.

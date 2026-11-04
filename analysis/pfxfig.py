@@ -1032,72 +1032,57 @@ CONTRAST_LABEL = {"original": "Original",
                   "combined": "Combined"}
 
 
-def _volcano_grid(cfg, long, *, q_col, backdrop, col_labels, footer, pfx,
+def _volcano_grid(cfg, long, *, q_col, col_labels, footer, pfx,
                   strategies=("original", "coverage", "biology", "combined")):
     """3 contrasts x 4 strategies of volcanoes sharing one set of rules.
 
-    Colour is condition, as everywhere else: a protein that clears both
-    thresholds is drawn in the colour of the condition it is higher in, so the
-    direction of every hit is readable without consulting the axis. Points that
-    clear neither are neutral grey.
+    Each panel shows exactly the proteins that entered that analysis: nothing a
+    filter removed is drawn, and every coordinate in a panel comes from the one
+    fit named in that panel's column. Colour is condition, as everywhere else:
+    a protein that clears both thresholds is drawn in the colour of the
+    condition it is higher in, so the direction of every hit is readable
+    without consulting the axis; tested proteins that clear neither are grey.
 
-    `backdrop` says where the proteins a filter removed are drawn.
-      "original_stats"   their coordinates under the same model, which exists
-                         because that model was fitted to all of them.
-      "unfiltered_refit" their coordinates in this figure's own no-filter refit
-                         (column 1), because a filtered refit never fitted them
-                         and they have no statistic of their own.
-      None               not drawn.
-    Only `q_col` is ever drawn as significance, so one panel never mixes two
-    statistical models.
+    Axis limits are shared across a row and taken from the widest strategy, so
+    panels stay comparable and no point is clipped.
     """
     red = cfg["figures"]["annotation_red"]
     cc = cfg["figures"]["condition_colors"]
     thr = float(cfg["qvalue_threshold"])
     fcthr = float(cfg.get("log2fc_threshold", 1.0))
-    dull, faint = "#C4C4C4", "#E4E4E4"
+    dull = "#C4C4C4"
     contrasts = cfg["contrasts"]
     fig, axes = plt.subplots(len(contrasts), len(strategies),
                              figsize=(fw(cfg), 150 * MM))
+
+    def shown(t):
+        """The proteins this panel's analysis actually tested."""
+        if "retained" in t:
+            t = t[t.retained.to_numpy().astype(bool)]
+        return (t.log2fc.to_numpy(dtype=float),
+                t[q_col].to_numpy(dtype=float))
+
     for r, cn in enumerate(contrasts):
         up, down = pfx.contrast_conditions(cn)      # positive log2FC = higher in `up`
         rows = long[long.contrast == cn]
-        x = rows.log2fc.to_numpy(dtype=float)
-        y = -np.log10(np.clip(rows[q_col].to_numpy(dtype=float), 1e-300, None))
-        if backdrop == "original_stats":
-            y = np.concatenate([y, -np.log10(np.clip(
-                rows.q_original.to_numpy(dtype=float), 1e-300, None))])
-            x = np.concatenate([x, x])
-        xlim = np.ceil(np.nanmax(np.abs(x)) * 2) / 2
-        ymax = np.ceil(np.nanmax(y[np.isfinite(y)])) + 0.5
-        base = rows[rows.strategy == strategies[0]].set_index("protein_id")
+        xs, ys = [], []
+        for s in strategies:
+            fc, q = shown(rows[rows.strategy == s])
+            xs.append(fc)
+            ys.append(-np.log10(np.clip(q, 1e-300, None)))
+        xall, yall = np.concatenate(xs), np.concatenate(ys)
+        xlim = np.ceil(np.nanmax(np.abs(xall)) * 2) / 2
+        # headroom for the two count labels, so they never sit on a point
+        ymax = np.ceil(np.nanmax(yall[np.isfinite(yall)])) * 1.16 + 0.5
+
         for c, s in enumerate(strategies):
             ax = axes[r, c]
-            t = rows[rows.strategy == s]
-            keep = (t.retained.to_numpy().astype(bool) if "retained" in t
-                    else np.ones(len(t), bool))
-            q = t[q_col].to_numpy(dtype=float)
-            fc = t.log2fc.to_numpy(dtype=float)
+            fc, q = shown(rows[rows.strategy == s])
             yy = -np.log10(np.clip(q, 1e-300, None))
+            hit = (q < thr) & (np.abs(fc) >= fcthr)
 
-            # removed proteins, so a panel is never read as an empty region
-            if backdrop == "original_stats" and (~keep).any():
-                y0 = -np.log10(np.clip(t.q_original.to_numpy(dtype=float), 1e-300, None))
-                ax.plot(fc[~keep], y0[~keep], ls="none", marker="o", ms=1.4,
-                        mfc=faint, mec="none", zorder=1, rasterized=True)
-            elif backdrop == "unfiltered_refit" and s != strategies[0]:
-                gone = base.index.difference(pd.Index(t.protein_id))
-                if len(gone):
-                    g = base.loc[gone]
-                    ax.plot(g.log2fc.to_numpy(dtype=float),
-                            -np.log10(np.clip(g[q_col].to_numpy(dtype=float),
-                                              1e-300, None)),
-                            ls="none", marker="o", ms=1.4, mfc=faint, mec="none",
-                            zorder=1, rasterized=True)
-
-            hit = keep & (q < thr) & (np.abs(fc) >= fcthr)
-            ax.plot(fc[keep & ~hit], yy[keep & ~hit], ls="none", marker="o", ms=1.7,
-                    mfc=dull, mec="none", zorder=3, rasterized=True)
+            ax.plot(fc[~hit], yy[~hit], ls="none", marker="o", ms=1.7, mfc=dull,
+                    mec="none", zorder=3, rasterized=True)
             for sel, col in ((hit & (fc > 0), cc[up]), (hit & (fc < 0), cc[down])):
                 ax.plot(fc[sel], yy[sel], ls="none", marker="o", ms=2.1, mfc=col,
                         mec="none", zorder=4, rasterized=True)
@@ -1108,16 +1093,16 @@ def _volcano_grid(cfg, long, *, q_col, backdrop, col_labels, footer, pfx,
             ax.set_xlim(-xlim, xlim)
             ax.set_ylim(-0.6, ymax)
             bb = dict(facecolor="white", edgecolor="none", pad=0.8, alpha=0.85)
-            ax.text(0.03, 0.975, f"{int(hit.sum())}", transform=ax.transAxes,
-                    va="top", fontsize=6.5, fontweight="bold", bbox=bb, zorder=5)
-            ax.text(0.03, 0.885, f"of {int(keep.sum())}", transform=ax.transAxes,
-                    va="top", fontsize=5.6, color="#5A5A5A", bbox=bb, zorder=5)
+            ax.text(0.03, 0.975, f"{int(hit.sum())} significant", transform=ax.transAxes,
+                    va="top", fontsize=6.3, fontweight="bold", bbox=bb, zorder=5)
+            ax.text(0.03, 0.885, f"{len(fc)} tested", transform=ax.transAxes,
+                    va="top", fontsize=5.8, color="#5A5A5A", bbox=bb, zorder=5)
             if r == 0:
                 ax.set_title(col_labels[s], fontsize=7, loc="center", pad=6)
             if c == 0:
                 ax.set_ylabel(f"{cn.replace('_vs_', ' vs ')}\nq-value [$-$log10]",
                               fontsize=7)
-                # colour key for this row, where hue means condition as usual
+                # colour key for this row; hue means condition as it does everywhere
                 ax.text(0.02, 0.055, f"higher in {down}", transform=ax.transAxes,
                         fontsize=5.8, color=cc[down], ha="left", va="center")
                 ax.text(0.98, 0.055, f"higher in {up}", transform=ax.transAxes,
@@ -1131,7 +1116,10 @@ def _volcano_grid(cfg, long, *, q_col, backdrop, col_labels, footer, pfx,
         panel(ax, letter, (-0.46, 1.10))
     fig.text(0.115, 0.010, footer, fontsize=6.0, color="#5A5A5A", ha="left",
              va="bottom", linespacing=1.5)
-    fig.subplots_adjust(left=0.115, right=0.985, top=0.95, bottom=0.145,
+    # one footer line is ~3.2 mm of a 150 mm figure; three lines clear the axis
+    # labels at 0.135, so each further line needs that much again
+    bottom = 0.135 + 0.021 * max(0, footer.count("\n") + 1 - 3)
+    fig.subplots_adjust(left=0.115, right=0.985, top=0.95, bottom=bottom,
                         wspace=0.18, hspace=0.30)
     return fig
 
@@ -1139,14 +1127,13 @@ def _volcano_grid(cfg, long, *, q_col, backdrop, col_labels, footer, pfx,
 def s5_filtered_volcano_grid(cfg, out, man, long, pfx):
     """Q: which published results survive contrast-specific coverage?"""
     fig = _volcano_grid(
-        cfg, long, q_col="q_recomputed", backdrop="original_stats",
-        col_labels=CONTRAST_LABEL, pfx=pfx,
+        cfg, long, q_col="q_recomputed", col_labels=CONTRAST_LABEL, pfx=pfx,
         footer="Analysis A - ProteoFlux's own model. Fold changes and p-values are "
-               "unchanged; only BH is re-applied within each testing universe.\n"
-               "Coloured: q < 0.05 and |log2FC| \u2265 1, in the colour of the condition "
-               "the protein is higher in.   Grey: retained but below a threshold.\n"
-               "Pale: removed by the filter, at their original coordinates.   "
-               "Bold: the coloured count, of the number tested.")
+               "unchanged; only BH is re-applied, within each panel's own testing "
+               "universe.\nEach panel contains only the proteins that universe "
+               "contains; nothing a filter removed is drawn.\nColoured: q < 0.05 and "
+               "|log2FC| \u2265 1, in the colour of the condition the protein is higher "
+               "in.   Grey: tested, below a threshold.")
     save(fig, out, "S5_filtered_volcano_grid", cfg,
          "**Contrast-specific filtering applied to the shipped ProteoFlux results "
          "(Analysis A).** Rows are contrasts, columns filtering strategies. A protein "
@@ -1154,8 +1141,14 @@ def s5_filtered_volcano_grid(cfg, out, man, long, pfx):
          "each of that contrast's two conditions; the third condition is not "
          "consulted. Black points are retained proteins with Benjamini-Hochberg "
          "re-applied to their original p-values within that strategy's testing "
-         "universe; the bold count is those of them that also reach |log2 fold change| $\\geq$ 1, the two dotted verticals, and they are coloured by the condition they are higher in - positive fold changes favour the first condition named in the row. Mid-grey points were retained but miss a threshold. Pale points were removed by the filter and are drawn at their "
-         "original coordinates. The model, the fold changes and the p-values are "
+         "universe. Each panel contains only the proteins that entered that analysis; "
+         "proteins the filter removed are not drawn, so no panel carries coordinates "
+         "from more than one testing universe. Coloured points clear both q < 0.05 and "
+         "|log2 fold change| $\\geq$ 1, the two dotted verticals, and take the colour of "
+         "the condition they are higher in - a positive fold change favours the first "
+         "condition named in the row. Grey points were tested and miss at least one "
+         "threshold. Each panel states both counts. The model, the fold changes and "
+         "the p-values are "
          "ProteoFlux's own and are **not** recomputed, so this panel shows which "
          "published results meet the new coverage requirement, not what a filtered "
          "analysis would conclude - for that, see S6.", man)
@@ -1165,22 +1158,28 @@ def s6_refit_volcano_grid(cfg, out, man, refit, pfx):
     """Q: what survives when the analysis itself is redone after filtering?"""
     long = refit.rename(columns={"log2fc_refit": "log2fc", "q_refit": "q"})
     fig = _volcano_grid(
-        cfg, long, q_col="q", backdrop="unfiltered_refit",
-        col_labels=CONTRAST_LABEL, pfx=pfx,
+        cfg, long, q_col="q", col_labels=CONTRAST_LABEL, pfx=pfx,
         footer="Analysis B - refit. Normalisation, lc_conmed imputation and limma were "
                "redone on each contrast's own two conditions (10 runs, residual df 8)\n"
                "using ProteoFlux v1.10.4's own code, so the four columns differ only in "
-               "the protein set.\nColoured: q < 0.05 and |log2FC| \u2265 1, in the "
-               "colour of the condition the protein is higher in.   Grey: tested but "
-               "below a threshold.\nPale: removed by the filter, shown at their position "
-               "in the no-filter refit of column 1 - a filtered refit never fitted them.")
+               "the protein set.\nEach panel contains only the proteins its own refit "
+               "tested; a filtered refit never fitted the rest.\nColoured: q < 0.05 and "
+               "|log2FC| \u2265 1, in the colour of the condition the protein is higher "
+               "in.   Grey: tested, below a threshold.")
     save(fig, out, "S6_refit_volcano_grid", cfg,
          "**Differential abundance refitted after contrast-specific filtering "
          "(Analysis B).** For every panel the pipeline was rerun from log2 "
          "intensities: median equalisation, `lc_conmed` imputation and the limma "
          "eBayes fit, restricted to the contrast's two conditions and to the protein "
          "set named by the column. The implementation is ProteoFlux v1.10.4's own "
-         "code; the bold count requires q < 0.05 and |log2 fold change| $\\geq$ 1, the two dotted verticals, and those proteins are coloured by the condition they are higher in. A filtered refit never fitted the proteins its filter removed, so those have no statistic of their own; they are drawn pale at their position in the no-filter refit of the same contrast, which is column 1 of this figure, and that is the only sense in which they appear. Refitting the shipped configuration unchanged reproduces its "
+         "code. Each panel contains only the proteins its own refit tested: a filtered "
+         "refit never fitted the proteins its filter removed, so they have no statistic "
+         "here and are not drawn. Coloured points clear both q < 0.05 and |log2 fold "
+         "change| $\\geq$ 1, the two dotted verticals, and take the colour of the "
+         "condition they are higher in; grey points were tested and miss at least one "
+         "threshold. Each panel states both counts, and axis limits are shared within a "
+         "row so the columns stay comparable. Refitting the shipped configuration "
+         "unchanged reproduces its "
          "statistics to within float32 storage precision, so differences here are "
          "caused by the filtering and by the pairwise design, not by the "
          "reimplementation. The `Original` column applies no protein filter and is "
