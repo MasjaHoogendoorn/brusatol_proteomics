@@ -6,6 +6,7 @@
 #   stage 3  differential (needs R) -> results/differential
 #   stage 4  filtering              -> results/filtering
 #   stage 4b contrast filtering     -> results/filtering/{contrast,refit}
+#   stage 7  the 2x2 (needs both)  -> results/two_by_two
 #   stage 5  figures                 -> results/figures/{main,supplementary,filtering}
 #   stage 6  PRONE export            -> results/prone_export
 #
@@ -19,6 +20,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 CONFIG="${1:-config.yaml}"
 PYTHON="${PYTHON:-python}"
+# Stage 7 fits limma with ProteoFlux's own code, so it needs that
+# interpreter; PROTEOFLUX_SRC must be on its path (see README).
+TBT_PY="${PROTEOFLUX_PY:-$PYTHON}"
+export PYTHONPATH="${PROTEOFLUX_SRC:+$PROTEOFLUX_SRC:}${PYTHONPATH:-}"
 
 echo "== tests =="
 "$PYTHON" -m pytest tests -q
@@ -29,6 +34,8 @@ LOO=""; [ "${PRODA_LOO:-0}" = "1" ] && LOO="--loo"
 echo "== 3 differential (R) =="    ; "$PYTHON" 03_differential.py  "$CONFIG" $LOO
 echo "== 4 filtering =="           ; "$PYTHON" 04_filtering.py     "$CONFIG"
 echo "== 4b contrast filtering ==" ; "$PYTHON" 04b_contrast_filtering.py "$CONFIG"
+echo "== 7 the 2x2 =="             ; "$TBT_PY" 07_two_by_two.py   "$CONFIG"
+echo "== 7b compare =="            ; "$PYTHON" 07b_two_by_two_compare.py "$CONFIG"
 echo "== 5 figures =="             ; "$PYTHON" 05_figures.py       "$CONFIG"
 # Hand-off for the external PRONE normalisation benchmark; not part of the analysis
 # chain, so it is cheap and always run.

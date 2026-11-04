@@ -1694,3 +1694,230 @@ def s5_interactive(cfg, out, long, master, pfx):
     mb = path.stat().st_size / 1e6
     print(f"  S5_filtered_volcano_grid.html: {mb:.1f} MB (offline, plotly.js embedded)")
     return path
+
+
+# --------------------------------------------------------------------------- #
+# THE 2 x 2 (stage 7)                                                          #
+#                                                                              #
+# Three questions: does the normalisation reference move the scale (T1), does  #
+# it move the estimates and does the model (T2), and what does either do to    #
+# the reported findings (T3).                                                  #
+#                                                                              #
+# Evidence class is not a condition, so it never takes a condition hue. The    #
+# well-measured class is drawn grey because it is the reference population,    #
+# not the finding; the two sparse classes carry the project's coverage accent. #
+# --------------------------------------------------------------------------- #
+EV_ORDER = ["both >=3/5", "1-2/5 in one", "0/5 in one"]
+EV_STYLE = {"both >=3/5": ("#9A9A9A", "o", True),
+            "1-2/5 in one": ("#CC79A7", "o", False),
+            "0/5 in one": ("#009E73", "D", True)}
+ANALYSIS_LABEL_22 = {"A": "A\noriginal + limma", "B": "B\ncommon-ref + limma",
+                     "C": "C\noriginal + proDA", "D": "D\ncommon-ref + proDA"}
+
+
+def t1_normalisation(cfg, out, man, offs, fcshift):
+    """Q: does the normalisation reference move the scale, and for whom?"""
+    cc = cfg["figures"]["condition_colors"]
+    grey = cfg["figures"]["neutral"]
+    conds = cfg["conditions"]
+    fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 72 * MM), width_ratios=[1.5, 1])
+
+    ax = axes[0]
+    o = offs.copy()
+    o["_k"] = [conds.index(c) for c in o.condition]
+    o = o.sort_values(["_k", "sample"]).reset_index(drop=True)
+    y = np.arange(len(o))[::-1]
+    for i, r in o.iterrows():
+        ax.annotate("", xy=(r.offset_intersection, y[i]), xytext=(r.offset_original, y[i]),
+                    arrowprops=dict(arrowstyle="-|>,head_width=0.11,head_length=0.26",
+                                    color=cc[r.condition], lw=0.8, shrinkA=1.5, shrinkB=0))
+    ax.scatter(o.offset_original, y, s=13, marker="o", facecolors="white",
+               edgecolors=[cc[c] for c in o.condition], linewidths=0.8, zorder=4)
+    ax.set_yticks(y); ax.set_yticklabels(o["sample"], fontsize=5.8)
+    ax.set_ylim(-0.8, len(o) - 0.2)
+    ax.set_xlabel("Normalisation offset [log$_2$]")
+    ax.set_ylabel("MS run")
+    minor_x(ax)
+    for c in conds:
+        yy = y[o.condition.to_numpy() == c]
+        ax.text(1.005, (yy.min() + yy.max()) / 2, c, color=cc[c], fontsize=7.5,
+                va="center", ha="left", transform=mtransforms.blended_transform_factory(
+                    ax.transAxes, ax.transData))
+    ax.text(0.985, 0.97, "\u25cb  all observed cells (A, C)\n"
+                         "\u2192  complete-case set (B, D)",
+            transform=ax.transAxes, fontsize=6.2, color=grey, va="top", ha="right",
+            linespacing=1.6)
+    panel(ax, "A", (-0.155, 1.10))
+
+    ax = axes[1]
+    t = fcshift.set_index("contrast").loc[cfg["contrasts"]]
+    yy = np.arange(len(t))[::-1]
+    ax.axvline(0, color=cfg["figures"]["annotation_red"], lw=0.6, ls=(0, (3, 2)), zorder=1)
+    ax.barh(yy, t.median_dlog2fc_B_minus_A, height=0.42, color="#2B2B2B", zorder=3)
+    for i, (cn, r) in enumerate(t.iterrows()):
+        v = r.median_dlog2fc_B_minus_A
+        ax.annotate(f"{v:+.2f}", (v, yy[i]), xytext=(0, 9),
+                    textcoords="offset points", fontsize=6.4, va="bottom",
+                    ha="center", fontweight="bold")
+        ax.annotate(f"{int(r['n_abs_shift_gt_0.1'])}/{int(r.n)} move >0.1",
+                    (0, yy[i]), xytext=(4 if v > 0 else -4, -10),
+                    textcoords="offset points", fontsize=5.8, color=grey,
+                    ha="left" if v > 0 else "right", va="top")
+    ax.set_yticks(yy)
+    ax.set_yticklabels([c.replace("_vs_", " vs ") for c in t.index], fontsize=7.5)
+    ax.set_ylim(-0.6, len(t) - 0.4)
+    ax.set_xlabel("Median shift in log$_2$ fold change")
+    lo, hi = ax.get_xlim()
+    ax.set_xlim(lo - 0.02, hi + 0.06)
+    minor_x(ax)
+    panel(ax, "B", (-0.30, 1.10))
+
+    headline(fig, "The common reference raises condition A's offsets and shifts its "
+                  "fold changes; B vs WT is unaffected")
+    fig.subplots_adjust(left=0.090, right=0.955, top=0.845, bottom=0.115, wspace=0.40)
+    save(fig, out, "T1_normalisation_reference", cfg,
+         "**Effect of the normalisation reference.** (**A**) per-run median-equalisation "
+         "offset. The open circle is ProteoFlux's `median_equalization`, estimated from "
+         "every observed cell in that run and used by analyses A and C; the arrow head is "
+         "`median_equalization_intersection`, estimated from the 2117 proteins measured in "
+         "all 15 runs and used by B and D. Arrows are coloured by condition. Condition A's "
+         "runs move furthest and in the same direction, run 008 by 1.04 log$_2$. "
+         "(**B**) the median shift each contrast's log$_2$ fold change takes as a result, "
+         "with the number of protein groups moving by more than 0.1. A shift is a change "
+         "in the reference against which abundance is expressed; it is not evidence about "
+         "which reference is correct.", man)
+
+
+def t2_foldchange_agreement(cfg, out, man, integrated, pairs=(("A", "B"), ("A", "C"),
+                                                              ("B", "D"))):
+    """Q: where do the four analyses disagree about the size of an effect?"""
+    grey = cfg["figures"]["neutral"]
+    red = cfg["figures"]["annotation_red"]
+    fig, axes = plt.subplots(1, len(pairs), figsize=(fw(cfg), 70 * MM))
+    t = integrated[integrated.contrast == "A_vs_WT"]
+    lim = 0.0
+    for x, y in pairs:
+        v = np.concatenate([t[f"log2fc_{x}"].to_numpy(float),
+                            t[f"log2fc_{y}"].to_numpy(float)])
+        v = v[np.isfinite(v)]
+        lim = max(lim, float(np.ceil(np.nanmax(np.abs(v)))))
+    for k, (x, y) in enumerate(pairs):
+        ax = axes[k]
+        ax.plot([-lim, lim], [-lim, lim], color=red, lw=0.7, ls=(0, (3, 2)), zorder=2)
+        for ev in EV_ORDER:
+            s = t[t.evidence == ev]
+            colour, marker, filled = EV_STYLE[ev]
+            ms, alpha, z = {EV_ORDER[0]: (2.6, 0.9, 4),
+                            EV_ORDER[1]: (2.0, 0.45, 3),
+                            EV_ORDER[2]: (2.6, 0.85, 5)}[ev]
+            ax.plot(s[f"log2fc_{x}"], s[f"log2fc_{y}"], ls="none", marker=marker,
+                    ms=ms, mfc=colour if filled else "none", mec=colour,
+                    mew=0.5, alpha=alpha, rasterized=True, zorder=z,
+                    label=ev.replace(">=", "$\\geq$") if k == 0 else None)
+        # a 0.5 log2 systematic shift is invisible on a +/-10 axis, so draw it:
+        # the solid line is identity displaced by the median difference.
+        dx = t[f"log2fc_{x}"].to_numpy(float)
+        dy = t[f"log2fc_{y}"].to_numpy(float)
+        fin = np.isfinite(dx) & np.isfinite(dy)
+        med = float(np.median(dy[fin] - dx[fin]))
+        ax.plot([-lim, lim], [-lim + med, lim + med], color="#2B2B2B", lw=0.8,
+                zorder=2.5)
+        shown = 0.0 if abs(med) < 0.005 else med
+        ax.text(0.97, 0.045, f"median {shown:+.2f}", transform=ax.transAxes,
+                ha="right", va="bottom", fontsize=6.4, fontweight="bold")
+        ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim)
+        ax.set_aspect("equal")
+        ax.set_xlabel(f"log$_2$FC, {x}")
+        ax.set_ylabel(f"log$_2$FC, {y}")
+        ax.set_title(f"{x} vs {y}: " + ("normalisation" if {x, y} in ({"A", "B"},)
+                                        else "model"), fontsize=7.5, pad=4)
+        minor_x(ax); minor_y(ax)
+        panel(ax, "ABC"[k], (-0.30, 1.13))
+    axes[0].legend(loc="upper left", fontsize=6.0, handletextpad=0.4,
+                   borderpad=0.2, labelspacing=0.3)
+    headline(fig, "Normalisation moves the well-measured estimates; the model moves "
+                  "only the sparsely measured ones")
+    fig.text(0.013, 0.030, "A vs WT, all 3582 protein groups, no filtering. Dashed line "
+                           "is identity; solid line is identity displaced by the median "
+                           "difference.\nMarker encodes the measurement evidence for this "
+                           "contrast, counted before imputation.",
+             fontsize=6.2, color=grey, linespacing=1.5)
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.80, bottom=0.235, wspace=0.40)
+    save(fig, out, "T2_foldchange_agreement", cfg,
+         "**Fold-change agreement, A vs WT.** Each point is one protein group; the dashed "
+         "line is identity and the solid line is identity displaced by the median difference, which a half-log$_2$ shift would otherwise be too small to see on this range. (**A**) the two limma analyses, which differ only in the "
+         "normalisation reference: estimates move off the identity line together, by a "
+         "median 0.46 log$_2$. (**B**) original normalisation under limma against proDA "
+         "and (**C**) common-reference normalisation under limma against proDA: both "
+         "models agree closely for proteins measured at least three times in each "
+         "condition and diverge by several log$_2$ units for proteins absent from one "
+         "condition, where `lc_conmed` supplies a value near the detection limit and "
+         "proDA instead widens the uncertainty. Marker encodes that evidence and is "
+         "annotation only - no protein was filtered. Axes are shared and square so that "
+         "distance from the identity line is comparable across panels.", man)
+
+
+def t3_significance_composition(cfg, out, man, integrated, counts):
+    """Q: what is each analysis's hit list actually made of?"""
+    grey = cfg["figures"]["neutral"]
+    contrasts = cfg["contrasts"]
+    order = ["A", "B", "C", "D"]
+    have = [k for k in order if f"significant_{k}" in integrated]
+    fig, axes = plt.subplots(1, len(contrasts), figsize=(fw(cfg), 74 * MM),
+                             sharey=True, sharex=True)
+    # one scale for every panel, so bar lengths are comparable across contrasts
+    xmax = max(int(integrated[integrated.contrast == cn][f"significant_{k}"].sum())
+               for cn in contrasts for k in have) * 1.25
+    # and the headline is read off the data, never asserted
+    fr = [100 * (t[f"significant_{k}"] & (t.evidence != EV_ORDER[0])).sum()
+          / max(1, int(t[f"significant_{k}"].sum()))
+          for cn in contrasts
+          for t in [integrated[integrated.contrast == cn]]
+          for k in have if k in ("A", "B") and int(t[f"significant_{k}"].sum())]
+    for i, cn in enumerate(contrasts):
+        ax = axes[i]
+        t = integrated[integrated.contrast == cn]
+        yy = np.arange(len(have))[::-1]
+        left = np.zeros(len(have))
+        for ev in EV_ORDER:
+            vals = np.array([int((t[f"significant_{k}"] & (t.evidence == ev)).sum())
+                             for k in have], dtype=float)
+            colour, _, filled = EV_STYLE[ev]
+            ax.barh(yy, vals, left=left, height=0.58, color=colour,
+                    edgecolor="white", linewidth=0.4, zorder=3,
+                    label=ev.replace(">=", "$\\geq$") if i == 0 else None)
+            left += vals
+        for k, v in zip(yy, left):
+            ax.annotate(f"{int(v)}", (v, k), xytext=(4, 0), textcoords="offset points",
+                        va="center", fontsize=6.4, fontweight="bold")
+        ax.set_yticks(yy)
+        ax.set_yticklabels([ANALYSIS_LABEL_22[k] for k in have], fontsize=6.4)
+        ax.set_ylim(-0.6, len(have) - 0.4)
+        ax.set_xlim(0, xmax)
+        ax.set_xlabel("Proteins at q < 0.05")
+        ax.set_title(cn.replace("_vs_", " vs "), fontsize=7.5, pad=4)
+        minor_x(ax)
+        panel(ax, "ABC"[i], (-0.42 if i == 0 else -0.14, 1.13))
+    axes[0].legend(loc="lower right", fontsize=6.0, title="measurement evidence",
+                   title_fontsize=6.0, handletextpad=0.5, borderpad=0.3,
+                   labelspacing=0.3)
+    headline(fig, f"Between {min(fr):.0f}% and {max(fr):.0f}% of each limma hit list "
+                  "rests on proteins measured at most twice in one condition")
+    fig.text(0.013, 0.030,
+             "Bars are split by the measurement evidence for that contrast, counted on "
+             "observed values before imputation.\nNo protein was filtered out of any "
+             "analysis: every bar uses the same 3582 groups, the same q < 0.05 threshold "
+             "and the same x scale.", fontsize=6.2, color=grey, linespacing=1.5)
+    fig.subplots_adjust(left=0.135, right=0.985, top=0.80, bottom=0.225, wspace=0.10)
+    save(fig, out, "T3_significance_composition", cfg,
+         "**What each hit list is made of.** Significant protein groups at q < 0.05 in "
+         "each of the four analyses, split by how well the protein was actually measured "
+         "in the two conditions being compared: at least three of five observed values in "
+         "both, one or two in one of them, or none in one of them. The split is an "
+         "annotation computed from `layers['raw']`; no protein was excluded from any "
+         "analysis, and all four tested the same 3582 groups. The two limma analyses draw "
+         "a large part of their hit lists from proteins with no measurement in one "
+         "condition, where the reported fold change is a property of the imputation; the "
+         "two proDA analyses report almost only well-measured proteins. This is a "
+         "difference in what the models do with missing data, not evidence that either is "
+         "correct.", man)

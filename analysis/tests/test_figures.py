@@ -19,9 +19,12 @@ SUPP = ["S1_correlation", "S2_detection", "S3_normalisation",
         "S4_significance_vs_evidence", "S5_filtered_volcano_grid",
         "S6_refit_volcano_grid"]
 FILT = ["F1_normalisation", "F2_missingness", "F3_differential"]
+TBT = ["T1_normalisation_reference", "T2_foldchange_agreement",
+       "T3_significance_composition"]
 SUBDIR = {**{s: "main" for s in MAIN},
           **{s: "supplementary" for s in SUPP},
-          **{s: "filtering" for s in FILT}}
+          **{s: "filtering" for s in FILT},
+          **{s: "two_by_two" for s in TBT}}
 
 
 @pytest.fixture(scope="session")
@@ -132,7 +135,7 @@ def test_missingness_panel_equals_the_imputed_fraction(adata):
 # --------------------------------------------------------------------------- #
 # output properties
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("stem", MAIN + SUPP + FILT)
+@pytest.mark.parametrize("stem", MAIN + SUPP + FILT + TBT)
 def test_each_figure_exists_in_every_format_at_double_column_width(figdir, cfg, stem):
     sub = SUBDIR[stem]
     if not (figdir / sub).exists():
@@ -151,14 +154,14 @@ def test_svg_text_stays_editable(figdir):
 
 def test_every_figure_has_a_caption(figdir):
     caps = (figdir / "FIGURES.md").read_text()
-    for stem in MAIN + SUPP + FILT:
+    for stem in MAIN + SUPP + FILT + TBT:
         assert stem in caps, f"no caption for {stem}"
 
 
 def test_no_figure_outside_the_declared_sets(figdir):
     """Keeps the collection from creeping back up."""
     found = {p.stem for p in figdir.rglob("*.pdf")}
-    declared = set(MAIN + SUPP + FILT)
+    declared = set(MAIN + SUPP + FILT + TBT)
     assert found <= declared, f"unexpected figures: {sorted(found - declared)}"
     assert set(MAIN + SUPP) <= found, f"missing figures: {sorted(set(MAIN+SUPP) - found)}"
 

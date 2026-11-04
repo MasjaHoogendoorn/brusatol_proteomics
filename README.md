@@ -21,7 +21,8 @@ inputs ─► 1 validate + QC ─► 2 preprocessing ─► 3 differential ─�
 | 3 | `03_differential.py` + `proda_fit.R` | Which differences survive a model that treats missing values as unknown? | `results/differential` |
 | 4 | `04_filtering.py` | Does restricting the protein set change the normalisation, and is missingness explained by abundance? | `results/filtering` |
 | 4b | `04b_contrast_filtering.py` + `pf_refit.py` | Per-contrast coverage instead of a global one: what is rescued, and what survives refitting with ProteoFlux's own code? | `results/filtering/{contrast,refit}` |
-| 5 | `05_figures.py` | — | `results/figures/{main,supplementary,filtering}` |
+| 7 | `07_two_by_two.py` + `07b_two_by_two_compare.py` | Normalisation reference x inference method, as a controlled 2x2 on one fixed protein set. | `results/two_by_two` |
+| 5 | `05_figures.py` | — | `results/figures/{main,supplementary,filtering,two_by_two}` |
 | 6 | `06_export_prone.py` | Hand-off: the unprocessed intensities for the external PRONE normalisation benchmark. | `results/prone_export` |
 
 Two modules hold everything reusable: **`pfx.py`** (loading, alignment, every scientific
@@ -47,12 +48,43 @@ PRODA_LOO=1 ./run.sh            # tests, then every stage (~20 min, mostly proDA
 On SciCore: `sbatch analysis/submit_hpc.sbatch`. Point it at a different dataset by
 editing `analysis/config.yaml`, or pass another config: `./run.sh my_config.yaml`.
 
-Tests alone: `python -m pytest tests -q` (109 checks on data alignment, scientific
-calculations, filter matching, normalisation offsets, plotting categories and the PRONE
-export).
+Tests alone: `python -m pytest tests -q` (124 checks on data alignment, scientific
+calculations, filter matching, normalisation offsets, plotting categories, the PRONE
+export and the reproducibility control).
 
 `results/validation/provenance.yaml` records interpreter and package versions, input
 file sizes, thresholds, and the ProteoFlux settings read out of the h5ad.
+
+## Reproducibility control
+
+`run.sh` deliberately does **not** run this. It is a separate control that answers one
+question — can the original Biozentrum analysis be reproduced from its own inputs with
+its own code? — and it must stay uncontaminated by the filtering and normalisation
+experiments above. It needs the ProteoFlux source and an interpreter that can import it.
+
+```bash
+git clone --branch v1.10.4 --depth 1 \
+    https://github.com/Afanc/proteoflux.git ~/opt/proteoflux-v1.10.4
+mamba env create -f analysis/environment-pf.yml -n proteoflux-pf
+
+PYTHONPATH="$HOME/opt/proteoflux-v1.10.4" \
+  ~/miniforge3/envs/proteoflux-pf/bin/python \
+  analysis/repro_biozentrum.py analysis/config.yaml
+```
+
+It starts from `layers['raw']` — the earliest protein-level matrix in the export — and
+re-runs log2, median equalisation, `lc_conmed`, the three-condition limma fit, the three
+contrasts and BH using ProteoFlux v1.10.4's own code, then compares every protein and
+contrast against both delivered exports. Output: `results/reproduction/`, headed by
+`REPRODUCIBILITY_REPORT.md`.
+
+**Answer: yes, numerically equivalent within float32 storage precision — not
+bit-for-bit.** max |Δlog2FC| 1.4e-6, max |Δq| 5.9e-6, max |Δoffset| 8.0e-7 log2, and the
+significant-protein *identities* (not just the counts 1103 / 282 / 641) agree in all
+three contrasts. Two caveats are recorded in the report rather than smoothed over: the
+imputer's random seed is **not** in the export and was identified only post hoc by
+agreement, and everything upstream of protein rollup — identification filtering, peptide
+rollup, `directlfq` — cannot be reproduced because the raw MS input was never delivered.
 
 ## Figures
 
@@ -155,14 +187,17 @@ analysis/
   pfx.py pfxfig.py                 the two reusable modules
   01_validate_qc.py 02_preprocessing.py 03_differential.py 04_filtering.py
   04b_contrast_filtering.py pf_refit.py
+  07_two_by_two.py 07b_two_by_two_compare.py repro_biozentrum.py
   05_figures.py
   06_export_prone.py               hand-off for the external PRONE tool
+  repro_biozentrum.py              reproducibility control (not in run.sh)
   proda_fit.R                      one proDA fit, all three contrasts
   config.yaml run.sh submit_hpc.sbatch
   environment.yml environment-r.yml environment-pf.yml
   tests/                           test_data.py test_stats.py test_filtering.py
-                                   test_contrast_filtering.py
-                                   test_figures.py
+                                   test_contrast_filtering.py test_two_by_two.py
+                                   test_reproduction.py
+                                   test_figures.py test_reproduction.py
   reports/                         the authored scientific reports (see its README)
 results/                           generated, untracked, rebuilt by run.sh
 ```

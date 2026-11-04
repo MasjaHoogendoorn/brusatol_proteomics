@@ -43,6 +43,7 @@ def main(argv: list[str]) -> int:
     main_man: list[tuple[str, str]] = []
     supp_man: list[tuple[str, str]] = []
     filt_man: list[tuple[str, str]] = []
+    tbt_man: list[tuple[str, str]] = []
 
     print("main figures ->", main_dir)
     F.m1_missingness(a, cfg, main_dir, main_man, pfx)
@@ -111,6 +112,24 @@ def main(argv: list[str]) -> int:
         print("contrast tables absent; skipping F3/S5/S6 (run 04b_contrast_filtering.py)")
 
 
+    # stage 7 outputs
+    tdir = base / "two_by_two"
+    if (tdir / "integrated_per_protein.csv.gz").exists():
+        tfig_dir = pfx.ensure_outdir(cfg, "figures/two_by_two")
+        print("2x2 figures ->", tfig_dir)
+        integrated = pd.read_csv(tdir / "integrated_per_protein.csv.gz",
+                                 dtype={"protein_id": str})
+        F.t1_normalisation(
+            cfg, tfig_dir, tbt_man,
+            pd.read_csv(tdir / "normalisation_offsets.csv", dtype={"sample": str}),
+            pd.read_csv(tdir / "normalisation_effect_on_foldchange.csv"))
+        F.t2_foldchange_agreement(cfg, tfig_dir, tbt_man, integrated)
+        F.t3_significance_composition(
+            cfg, tfig_dir, tbt_man, integrated,
+            pd.read_csv(tdir / "significance_counts.csv"))
+    else:
+        print("2x2 tables absent; skipping T1-T3 (run 07_two_by_two.py and 07b)")
+
     f = cfg["figures"]
     L = ["# Figures\n",
          f"All figures are {f.get('width_mm', 180)} mm wide and exported as "
@@ -157,6 +176,15 @@ def main(argv: list[str]) -> int:
               "thesis or a paper takes.\n",
               "| Figure | Caption |", "|---|---|"]
         for name, cap in filt_man:
+            L.append(f"| `{name}` | {cap} |")
+    if tbt_man:
+        L += ["", "## The 2 x 2 (stage 7)\n",
+              "Normalisation reference against inference method, on the same 3582 protein "
+              "groups and the same 15 runs. T1 asks whether the reference moves the scale, "
+              "T2 whether it moves the estimates and whether the model does, T3 what "
+              "either does to the reported findings.\n",
+              "| Figure | Caption |", "|---|---|"]
+        for name, cap in tbt_man:
             L.append(f"| `{name}` | {cap} |")
     (base / "figures" / "FIGURES.md").write_text("\n".join(L))
     print("wrote", base / "figures" / "FIGURES.md")
