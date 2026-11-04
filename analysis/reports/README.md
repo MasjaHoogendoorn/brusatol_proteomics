@@ -9,6 +9,7 @@ the source of truth; `results/` is disposable.
 | `02_missingness_and_pca.md` | What actually drives the separation between WT, A and B? |
 | `03_differential_reanalysis.md` | Which differences survive a model that treats missing values as unknown? **Start here for current conclusions.** |
 | `04_figure_standards.md` | The figure and colour contract, and why each earlier version was rejected. |
+| `05_filtering.md` | Does filtering the protein set change the normalisation and the differential result, and is missingness explained by abundance? |
 
 Each report was written against a specific run and names the numbers it relies
 on. Reports 01 and 02 contain corrections issued by later stages; those are

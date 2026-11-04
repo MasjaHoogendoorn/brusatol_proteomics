@@ -4,8 +4,9 @@
 #   stage 1  validation + QC        -> results/validation, results/qc
 #   stage 2  preprocessing          -> results/preprocessing, results/differential/input
 #   stage 3  differential (needs R) -> results/differential
-#   stage 4  figures                -> results/figures/{main,supplementary}
-#   stage 5  PRONE export (optional) -> results/prone_export
+#   stage 4  filtering              -> results/filtering
+#   stage 5  figures                 -> results/figures/{main,supplementary,filtering}
+#   stage 6  PRONE export            -> results/prone_export
 #
 # Stage 3 needs R with Bioconductor proDA (environment-r.yml). Point
 # PROTEOFLUX_R at that env prefix. Set PRODA_LOO=1 to include the 15
@@ -22,10 +23,11 @@ echo "== 1 validation and QC =="   ; "$PYTHON" 01_validate_qc.py   "$CONFIG"
 echo "== 2 preprocessing =="       ; "$PYTHON" 02_preprocessing.py "$CONFIG"
 LOO=""; [ "${PRODA_LOO:-0}" = "1" ] && LOO="--loo"
 echo "== 3 differential (R) =="    ; "$PYTHON" 03_differential.py  "$CONFIG" $LOO
-echo "== 4 figures =="             ; "$PYTHON" 04_figures.py       "$CONFIG"
+echo "== 4 filtering =="           ; "$PYTHON" 04_filtering.py     "$CONFIG"
+echo "== 5 figures =="             ; "$PYTHON" 05_figures.py       "$CONFIG"
 # Hand-off for the external PRONE normalisation benchmark; not part of the analysis
 # chain, so it is cheap and always run.
-echo "== 5 PRONE export =="        ; "$PYTHON" 05_export_prone.py  "$CONFIG"
+echo "== 6 PRONE export =="        ; "$PYTHON" 06_export_prone.py  "$CONFIG"
 
 # The reports are written by hand and live in reports/; results/ is disposable.
 echo "== copying reports =="

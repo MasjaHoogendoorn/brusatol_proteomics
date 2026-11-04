@@ -25,6 +25,7 @@ def main(argv: list[str]) -> int:
     base = cfg["output_dir"]
     main_dir = pfx.ensure_outdir(cfg, "figures/main")
     supp_dir = pfx.ensure_outdir(cfg, "figures/supplementary")
+    filt_dir = pfx.ensure_outdir(cfg, "figures/filtering")
     F.style()
 
     problems = F.check_palette(cfg)
@@ -41,6 +42,7 @@ def main(argv: list[str]) -> int:
 
     main_man: list[tuple[str, str]] = []
     supp_man: list[tuple[str, str]] = []
+    filt_man: list[tuple[str, str]] = []
 
     print("main figures ->", main_dir)
     F.m1_missingness(a, cfg, main_dir, main_man, pfx)
@@ -55,6 +57,24 @@ def main(argv: list[str]) -> int:
     F.s2_detection(a, cfg, supp_dir, supp_man, pfx)
     F.s3_normalisation(a, cfg, supp_dir, supp_man, pfx, offs, ncomp)
     F.s4_significance_vs_evidence(a, cfg, supp_dir, supp_man, pfx)
+
+    # stage 4 outputs; skipped cleanly if filtering has not been run
+    fdir = base / "filtering"
+    if (fdir / "normalisation_offsets.csv").exists():
+        print("filtering figures ->", filt_dir)
+        F.f1_filtering_normalisation(
+            cfg, filt_dir, filt_man,
+            pd.read_csv(fdir / "normalisation_offsets.csv", dtype={"sample": str}))
+        F.f2_missingness_abundance(
+            cfg, filt_dir, filt_man,
+            pd.read_csv(fdir / "missingness_by_abundance_band.csv"),
+            pd.read_csv(fdir / "asymmetric_detection.csv", dtype={"protein_id": str}))
+        F.f3_filtering_volcano(
+            cfg, filt_dir, filt_man,
+            pd.read_csv(fdir / "differential_by_strategy_per_protein.csv.gz",
+                        dtype={"protein_id": str}))
+    else:
+        print("filtering tables absent; skipping F1-F3 (run 04_filtering.py)")
 
     f = cfg["figures"]
     L = ["# Figures\n",
@@ -88,6 +108,13 @@ def main(argv: list[str]) -> int:
           "| Figure | Caption |", "|---|---|"]
     for name, cap in supp_man:
         L.append(f"| `{name}` | {cap} |")
+    if filt_man:
+        L += ["", "## Filtering figures\n",
+              "How protein filtering changes normalisation, what missingness tracks, and "
+              "what happens to the differential results.\n",
+              "| Figure | Caption |", "|---|---|"]
+        for name, cap in filt_man:
+            L.append(f"| `{name}` | {cap} |")
     (base / "figures" / "FIGURES.md").write_text("\n".join(L))
     print("wrote", base / "figures" / "FIGURES.md")
     return 0

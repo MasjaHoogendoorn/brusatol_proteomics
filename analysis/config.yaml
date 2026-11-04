@@ -6,6 +6,8 @@
 inputs:
   h5ad: ../20261014-145614_NS001_proteoflux_results.h5ad
   xlsx: ../20261014-145614_NS001_proteoflux_table.xlsx
+  # PI-defined biological exclusion list (one worksheet, "Sheet1")
+  pi_exclusions: ../Potential Genes To Remove Based on Biology.xlsx
 
 output_dir: ../results
 
@@ -29,6 +31,21 @@ evidence:
   imputation_only_max: 0
   # min_observed in 1..2 of 5 replicates -> majority of one side imputed
   weak_max: 2
+
+# Protein filtering rules. One place, so every stage and test agrees.
+filtering:
+  # Coverage: a protein must be measured in at least this many of 5 replicates
+  # in EVERY condition. Uses observed raw intensities, never imputed values.
+  # This deliberately removes proteins with strong condition-specific
+  # non-detection, which may be biologically real.
+  min_observed_per_condition: 3
+  # Biological exclusions come from the PI worksheet. Matching is against
+  # PROTEIN_DESCRIPTIONS, case-insensitive, substring. Two rule kinds:
+  #   - explicit protein names (rows without "All proteins with the word")
+  #   - keyword rules (rows phrased "All proteins with the word \"X\"")
+  # Multi-accession groups match if ANY member description matches; the matched
+  # text is recorded per protein so every exclusion is auditable.
+  biological_match_field: PROTEIN_DESCRIPTIONS
 
 figures:
   formats: [pdf, svg, png]

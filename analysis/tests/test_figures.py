@@ -17,6 +17,11 @@ MAIN = ["M1_missingness", "M2_preprocessing", "M3_pca", "M4_volcano",
         "M5_method_comparison", "M6_examples"]
 SUPP = ["S1_correlation", "S2_detection", "S3_normalisation",
         "S4_significance_vs_evidence"]
+FILT = ["F1_filtering_normalisation", "F2_missingness_abundance",
+        "F3_filtering_volcano"]
+SUBDIR = {**{s: "main" for s in MAIN},
+          **{s: "supplementary" for s in SUPP},
+          **{s: "filtering" for s in FILT}}
 
 
 @pytest.fixture(scope="session")
@@ -127,9 +132,11 @@ def test_missingness_panel_equals_the_imputed_fraction(adata):
 # --------------------------------------------------------------------------- #
 # output properties
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("stem", MAIN + SUPP)
+@pytest.mark.parametrize("stem", MAIN + SUPP + FILT)
 def test_each_figure_exists_in_every_format_at_double_column_width(figdir, cfg, stem):
-    sub = "main" if stem in MAIN else "supplementary"
+    sub = SUBDIR[stem]
+    if not (figdir / sub).exists():
+        pytest.skip(f"{sub} figures not built")
     for ext in cfg["figures"]["formats"]:
         f = figdir / sub / f"{stem}.{ext}"
         assert f.exists() and f.stat().st_size > 0, f"missing {f.name}"
@@ -144,11 +151,13 @@ def test_svg_text_stays_editable(figdir):
 
 def test_every_figure_has_a_caption(figdir):
     caps = (figdir / "FIGURES.md").read_text()
-    for stem in MAIN + SUPP:
+    for stem in MAIN + SUPP + FILT:
         assert stem in caps, f"no caption for {stem}"
 
 
-def test_no_figure_outside_the_two_published_sets(figdir):
+def test_no_figure_outside_the_declared_sets(figdir):
     """Keeps the collection from creeping back up."""
     found = {p.stem for p in figdir.rglob("*.pdf")}
-    assert found == set(MAIN + SUPP), f"unexpected figures: {sorted(found ^ set(MAIN+SUPP))}"
+    declared = set(MAIN + SUPP + FILT)
+    assert found <= declared, f"unexpected figures: {sorted(found - declared)}"
+    assert set(MAIN + SUPP) <= found, f"missing figures: {sorted(set(MAIN+SUPP) - found)}"

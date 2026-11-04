@@ -417,3 +417,107 @@ def prone_tables(adata: ad.AnnData, cfg: dict) -> tuple[pd.DataFrame, pd.DataFra
         "Condition": adata.obs["CONDITION"].astype(str).to_numpy(),
     })
     return intensities, metadata
+
+
+# --------------------------------------------------------------------------- #
+# Protein filtering: coverage and the PI's biological exclusion list
+# --------------------------------------------------------------------------- #
+def coverage_mask_per_condition(adata: ad.AnnData, cfg: dict) -> np.ndarray:
+    """True where a protein is observed >= k times in EVERY condition.
+
+    Uses observed raw intensities only. The same mask is applied to all three
+    contrasts so the analysed population does not change between them.
+    """
+    k = int(cfg["filtering"]["min_observed_per_condition"])
+    obs = observed_counts(adata, cfg["conditions"])
+    return (obs[cfg["conditions"]] >= k).all(axis=1).to_numpy()
+
+
+def _pi_rules(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split the PI worksheet into explicit-name rules and keyword rules."""
+    pi = pd.read_excel(cfg["inputs"]["pi_exclusions"], header=0).dropna(subset=["Name"])
+    pi["Name"] = pi["Name"].astype(str)
+    is_kw = pi["Name"].str.startswith("All proteins with the word")
+    kw = pi[is_kw].copy()
+    kw["pattern"] = kw["Name"].str.extract(r'word "([^"]+)"')[0]
+    named = pi[~is_kw].copy()
+    named["pattern"] = named["Name"]
+    return named, kw
+
+
+def biological_exclusions(adata: ad.AnnData, cfg: dict) -> pd.DataFrame:
+    """Match the PI's exclusion list against protein descriptions.
+
+    Returns one row per (protein, rule) match so every exclusion is auditable:
+    which rule fired, the PI's stated reason, and the description text that
+    matched. A protein may match several rules; the union is the exclusion set.
+    """
+    field = cfg["filtering"]["biological_match_field"]
+    desc = adata.var[field].astype(str)
+    low = desc.str.lower()
+    ids = adata.var_names.astype(str)
+    named, kw = _pi_rules(cfg)
+
+    rows = []
+    for kind, tab in (("explicit name", named), ("keyword", kw)):
+        for _, r in tab.iterrows():
+            # a couple of rows list synonyms separated by ';'
+            parts = [p.strip().lower() for p in str(r["pattern"]).split(";") if p.strip()]
+            hit = low.apply(lambda s: any(p in s for p in parts)).to_numpy()
+            for i in np.flatnonzero(hit):
+                matched = next((seg for seg in desc.iloc[i].split(";")
+                                if any(p in seg.lower() for p in parts)), desc.iloc[i])
+                rows.append({
+                    "protein_id": ids[i], "rule_kind": kind,
+                    "rule": str(r["Name"]), "reason": str(r["Reason"]),
+                    "expected_count": int(r["Number of times appearing"]),
+                    "matched_description": matched.strip()[:120],
+                })
+    out = pd.DataFrame(rows)
+    if out.empty:
+        raise ValueError("no biological exclusions matched; check the worksheet")
+    return out
+
+
+def biological_mask(adata: ad.AnnData, cfg: dict,
+                    matches: pd.DataFrame | None = None) -> np.ndarray:
+    """True for proteins to KEEP (i.e. not on the PI exclusion list)."""
+    if matches is None:
+        matches = biological_exclusions(adata, cfg)
+    excluded = set(matches["protein_id"])
+    return ~np.isin(adata.var_names.astype(str), list(excluded))
+
+
+def filter_sets(adata: ad.AnnData, cfg: dict,
+                matches: pd.DataFrame | None = None) -> dict[str, np.ndarray]:
+    """The four strategies, as boolean keep-masks over all protein groups."""
+    cov = coverage_mask_per_condition(adata, cfg)
+    bio = biological_mask(adata, cfg, matches)
+    return {
+        "original": np.ones(adata.n_vars, dtype=bool),
+        "coverage": cov,
+        "biology": bio,
+        "combined": cov & bio,
+    }
+
+
+def median_normalisation_offsets(adata: ad.AnnData,
+                                 subset: np.ndarray | None = None) -> np.ndarray:
+    """ProteoFlux's median equalisation, estimated on a protein subset.
+
+    offset_i = -median over that sample's OBSERVED cells within `subset`,
+    centred so the mean offset is zero. Centring only fixes the arbitrary
+    reference level, which cancels in every contrast, and makes offsets from
+    different subsets directly comparable.
+
+    Verified against the shipped result: the per-cell difference
+    `Processed_log2 - log2(raw)` is constant within each sample to 5e-07, and
+    matches these offsets to 8e-08 once the common constant is removed.
+    """
+    ln = matrices(adata)["lognorm"]
+    if subset is not None:
+        ln = ln[:, subset]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        med = np.nanmedian(ln, axis=1)
+    return float(np.mean(med)) - med
