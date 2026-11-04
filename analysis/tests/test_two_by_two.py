@@ -16,9 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pfx
 
 warnings.simplefilter("ignore", RuntimeWarning)
-ANALYSES = ["A", "B", "C", "D"]
-NORM = {"A": "original", "B": "intersection", "C": "original", "D": "intersection"}
-MODEL = {"A": "limma", "B": "limma", "C": "proDA", "D": "proDA"}
+ANALYSES = pfx.TBT_ORDER
+NORM = {k: pfx.TWO_BY_TWO[k]["matrix"] for k in ANALYSES}
+MODEL = {k: pfx.TWO_BY_TWO[k]["model"] for k in ANALYSES}
 
 
 @pytest.fixture(scope="session")
@@ -52,8 +52,8 @@ def long(tdir):
 # --------------------------------------------------------------------------- #
 # the baseline must stay the baseline
 # --------------------------------------------------------------------------- #
-def test_analysis_A_still_reproduces_the_delivered_result(val):
-    a = val["A_vs_shipped"]
+def test_the_baseline_still_reproduces_the_delivered_result(val):
+    a = val["baseline_vs_shipped"]
     assert a["significant_reproduced"] == a["significant_shipped"]
     assert a["max_abs_dlog2fc"] < 1e-4, a["max_abs_dlog2fc"]
     assert a["max_abs_dq"] < 1e-3, a["max_abs_dq"]
@@ -68,17 +68,17 @@ def test_the_original_normalisation_equals_the_shipped_layer(val):
 # --------------------------------------------------------------------------- #
 def test_the_two_normalised_matrices_are_different_objects(val):
     assert val["matrices_differ"]
-    assert val["sha_N_original"] != val["sha_N_intersection"]
+    assert val["sha_N_all"] != val["sha_N_cc"]
 
 
 def test_proda_received_exactly_the_matrices_limma_received(val):
-    assert val["proda_input_matches_original"], "C did not get A's matrix"
-    assert val["proda_input_matches_intersection"], "D did not get B's matrix"
+    assert val["proda_input_matches_all"], "all-proDA did not get all-impute's matrix"
+    assert val["proda_input_matches_cc"], "cc-proDA did not get cc-impute's matrix"
 
 
 def test_missing_values_are_preserved_by_both_normalisations(val, adata):
-    assert val["missingness_preserved_original"]
-    assert val["missingness_preserved_intersection"]
+    assert val["missingness_preserved_all"]
+    assert val["missingness_preserved_cc"]
     raw = np.asarray(adata.layers["raw"], dtype=float)
     assert val["missing_cells"] == int(np.isnan(raw).sum())
 
@@ -148,8 +148,8 @@ def test_every_analysis_uses_first_minus_second(long, adata, cfg, tdir):
     """
     inp = tdir / "input"
     mats = {}
-    for tag, path in (("original", inp / "matrix_norm_original.tsv"),
-                      ("intersection", inp / "matrix_norm_intersection.tsv")):
+    for tag, path in (("all", inp / "matrix_all.tsv"),
+                      ("cc", inp / "matrix_cc.tsv")):
         if not path.exists():
             pytest.skip("stage 7 input matrices absent")
         mats[tag] = pd.read_csv(path, sep="\t", index_col=0)
@@ -177,7 +177,7 @@ def test_every_analysis_uses_first_minus_second(long, adata, cfg, tdir):
 def test_limma_and_proda_agree_on_sign_for_well_measured_proteins(cfg, tdir):
     t = pd.read_csv(tdir / "integrated_per_protein.csv.gz", dtype={"protein_id": str})
     w = t[t.evidence == "both >=3/5"]
-    for x, y in (("A", "C"), ("B", "D")):
+    for x, y in (("all_impute", "all_proda"), ("cc_impute", "cc_proda")):
         if f"log2fc_{y}" not in w:
             pytest.skip("proDA results absent")
         m = np.isfinite(w[f"log2fc_{x}"]) & np.isfinite(w[f"log2fc_{y}"])
@@ -192,7 +192,7 @@ def test_T2_headline_model_moves_only_the_sparsely_measured(tdir):
     """'Normalisation moves the well-measured estimates; the model moves only
     the sparsely measured ones.'"""
     ag = pd.read_csv(tdir / "agreement_by_evidence.csv")
-    for cmp_ in ("A vs C", "B vs D"):
+    for cmp_ in ("all_impute vs all_proda", "cc_impute vs cc_proda"):
         s = ag[(ag.comparison == cmp_) & (ag.contrast == "A_vs_WT")].set_index("evidence")
         if s.empty:
             pytest.skip("proDA results absent")
@@ -200,8 +200,8 @@ def test_T2_headline_model_moves_only_the_sparsely_measured(tdir):
         assert s.loc["0/5 in one", "median_abs_dlog2fc"] > 1.0
     # the normalisation effect runs the other way round: it moves the
     # well-measured proteins and barely touches the ones it has to impute
-    ab = (ag[(ag.comparison == "A vs B") & (ag.contrast == "A_vs_WT")]
-          .set_index("evidence"))
+    ab = (ag[(ag.comparison == "all_impute vs cc_impute")
+             & (ag.contrast == "A_vs_WT")].set_index("evidence"))
     assert ab.loc["both >=3/5", "median_abs_dlog2fc"] > 0.2
     assert (ab.loc["0/5 in one", "median_abs_dlog2fc"]
             < ab.loc["both >=3/5", "median_abs_dlog2fc"])
@@ -212,7 +212,7 @@ def test_T3_headline_fraction_of_limma_hits_resting_on_sparse_data(tdir):
     fr = []
     for cn in t.contrast.unique():
         s = t[t.contrast == cn]
-        for k in ("A", "B"):
+        for k in ("all_impute", "cc_impute"):
             n = int(s[f"significant_{k}"].sum())
             if n:
                 fr.append(100 * int((s[f"significant_{k}"]
@@ -243,7 +243,7 @@ def test_page_counts_match_the_significance_table(cfg, tdir, page):
         shown = [int(x) for x in re.findall(r"<b>(\d+)</b>", cells)]
         want = [int(counts[(counts.contrast == cn)
                            & (counts.analysis == k)].significant_q.iloc[0])
-                for k in ("A", "B", "C", "D")]
+                for k in ANALYSES]
         assert shown == want, f"{cn}: page {shown}, table {want}"
 
 
@@ -274,4 +274,6 @@ def test_page_leaves_no_unrendered_placeholder(page):
     body = re.sub(r"<script.*?</script>", "", page, flags=re.S)
     body = re.sub(r"<style.*?</style>", "", body, flags=re.S)
     assert not re.findall(r"\{[^{}]{0,60}\}", body)
-    assert "_vs_" not in re.sub(r"<[^>]+>", "", body), "raw contrast ids are showing"
+    text = re.sub(r"<[^>]+>", "", body)
+    assert "_vs_" not in text, "raw contrast ids are showing"
+    assert not re.search(r"\ball[_ ]impute\b", text), "raw analysis keys are showing"

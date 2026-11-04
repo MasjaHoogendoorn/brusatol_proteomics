@@ -4,10 +4,17 @@ Stages `07_two_by_two.py` (fits) and `07b_two_by_two_compare.py` (comparison).
 Tables in `results/two_by_two/`, figures T1-T3. Every number here is recomputed
 from `layers['raw']`; no original result was modified.
 
-| | lc_conmed + limma/eBayes | proDA |
+| normalisation reference \ model | lc_conmed + limma/eBayes | proDA |
 |---|---|---|
-| `median_equalization` | **A** Biozentrum baseline | **C** |
-| `median_equalization_intersection` | **B** | **D** |
+| **all** observed cells (`median_equalization`) | **all·impute** — the Biozentrum baseline | **all·proDA** |
+| **cc**, the complete-case set (`median_equalization_intersection`) | **cc·impute** | **cc·proDA** |
+
+The four are named for their two axes rather than lettered, because the
+conditions in this experiment are already called A and B. `all` and `cc` say
+which proteins define the normalisation reference; `impute` and `proDA` say how
+missing measurements are handled. In code and column names the keys are
+`all_impute`, `cc_impute`, `all_proda`, `cc_proda`, defined once in
+`pfx.TWO_BY_TWO`.
 
 All four use the same 3582 protein groups, the same 15 runs (WT/A/B, 5 each),
 the same three contrasts in the same direction, and the same protein and sample
@@ -20,7 +27,7 @@ annotation on the output, never an input.
 
 The 2 x 2 is only interpretable if the cells differ in one thing at a time.
 
-- **A still is the delivered analysis.** Rebuilt from `layers['raw']` it
+- **`all·impute` still is the delivered analysis.** Rebuilt from `layers['raw']` it
   reproduces ProteoFlux's statistics to max |ΔlogFC| = 1.4e-6 and max |Δq| =
   5.9e-6, with identical significant sets: **1103 / 282 / 641** for
   A vs WT / B vs WT / A vs B.
@@ -31,7 +38,7 @@ The 2 x 2 is only interpretable if the cells differ in one thing at a time.
   transcribed, not approximated, and a test re-derives it independently in
   pandas. Note its reference level is the median of the complete block, not of
   all observed cells, so its offsets are not a shifted copy of the originals.
-- **A and C were given the same matrix, B and D the same matrix**, asserted by
+- **Each row was given one matrix**: `all·impute` and `all·proDA` share one, `cc·impute` and `cc·proDA` the other, asserted by
   SHA-256 of the float64 bytes and by reading the TSVs handed to R back in.
   Missing values survive both normalisations: 7117 NA cells before and after.
 - **Both normalisations are applied to all 3582 proteins.** The complete-case
@@ -48,17 +55,17 @@ inmoose limma, proDA 1.24.0 on R 4.5.3, seed 42 for `lc_conmed`, seed 1 inside
 
 q < 0.05, all 3582 proteins tested in every cell:
 
-| contrast | A | B | C | D |
+| contrast | all·impute | cc·impute | all·proDA | cc·proDA |
 |---|---|---|---|---|
 | A vs WT | **1103** | 572 | 18 | 14 |
 | B vs WT | 282 | 292 | 2 | 18 |
 | A vs B | 641 | 385 | 8 | 10 |
 
-With |log2FC| >= 1 additionally required: A 618 / 213 / 393, B 390 / 219 / 303,
-C 18 / 2 / 8, D 13 / 18 / 10. Restricting to proteins estimable in all four
+With |log2FC| >= 1 additionally required: all·impute 618 / 213 / 393,
+cc·impute 390 / 219 / 303, all·proDA 18 / 2 / 8, cc·proDA 13 / 18 / 10. Restricting to proteins estimable in all four
 changes none of these counts, so the differences are differences in estimates
 and not in the tested universe. proDA returns an estimate for every protein;
-limma neutralises 8 (A vs WT) and 37 (A vs B) feature x contrast cells where
+the impute row neutralises 8 (A vs WT) and 37 (A vs B) feature x contrast cells where
 both sides are entirely missing.
 
 **The axis that matters is the model, not the normalisation.** Changing the
@@ -67,7 +74,7 @@ them by a factor of 20 to 140.
 
 ---
 
-## 2 Normalisation (A vs B)
+## 2 Normalisation (all·impute vs cc·impute)
 
 **Offsets.** The common reference raises condition A's offsets and lowers WT's
 and B's:
@@ -114,18 +121,18 @@ involving A does.**
 
 ---
 
-## 3 Missingness and model (A vs C, B vs D)
+## 3 Missingness and model (all·impute vs all·proDA, cc·impute vs cc·proDA)
 
 Split by the measurement evidence for the contrast being tested, counted on
 `layers['raw']`, for A vs WT:
 
-| evidence | n | median \|Δlog2FC\|, A vs C | Pearson r |
+| evidence | n | median \|Δlog2FC\|, all·impute vs all·proDA | Pearson r |
 |---|---|---|---|
 | both >= 3/5 | 2813 | **0.0066** | 0.995 |
 | 1-2/5 in one | 542 | 0.129 | 0.874 |
 | 0/5 in one | 227 | **4.37** | 0.859 |
 
-B vs D gives the same picture (0.0030 / 0.115 / 4.78).
+`cc·impute` vs `cc·proDA` gives the same picture (0.0030 / 0.115 / 4.78).
 
 **For well-measured proteins the two models agree almost exactly** - a median
 disagreement of 0.007 log2 is far below the measurement noise. **They disagree
@@ -134,7 +141,7 @@ by several log2 units for proteins absent from one condition**, where
 the uncertainty rather than inventing a location. So yes: extreme fold changes
 are a property of missing-value handling, not of the measurements.
 
-**Significance.** Of A's 1103 A vs WT hits, 637 are well measured, 247 rest on
+**Significance.** Of `all·impute`'s 1103 A vs WT hits, 637 are well measured, 247 rest on
 1-2 observations in one condition and 219 on none. Across the three contrasts,
 **42% to 89% of each limma hit list rests on proteins measured at most twice in
 one condition** (T3). proDA finds 18, of which 17 are well measured.
@@ -198,7 +205,7 @@ non-detection directly.
 
 ## 6 Recommendation for a primary thesis analysis
 
-**Analysis C: the original normalisation with proDA, reported with the >=3/5
+**`all·proDA`: the original normalisation with proDA, reported with the >=3/5
 coverage annotation and the 16 robust results as the headline finding.**
 
 The reasons, in order:
@@ -211,17 +218,18 @@ The reasons, in order:
    correct is absent.
 2. **Keep the original normalisation as primary** precisely because it is the
    delivered one and because the alternative cannot be shown to be better. Report
-   B and D as the sensitivity analysis they are. This is also the honest reading
+   the two `cc` analyses as the sensitivity analysis they are. This is also the honest reading
    of the 2 x 2: the normalisation axis is a sensitivity axis, the model axis is
    a correctness axis.
-3. **Report A as the published comparison**, not as the result. It is
+3. **Report `all·impute` as the published comparison**, not as the result. It is
    reproduced exactly and should be shown, with the composition of its hit list
    (T3) beside it.
-4. Because every proDA hit is also a limma hit, choosing C costs no finding that
-   A supports with measurements. It only removes findings A supports with
-   imputed values.
+4. Because every proDA hit is also a limma hit, choosing `all·proDA` costs no
+   finding that `all·impute` supports with measurements. It only removes findings
+   `all·impute` supports with imputed values.
 
 This recommendation is a judgement about which assumptions are checkable, not a
 claim that fewer hits are better. If the orthogonal total-protein measurement
 later shows condition A genuinely contains less protein per parasite, the
-normalisation axis stops being a free choice and D becomes the defensible cell.
+normalisation axis stops being a free choice and `cc·proDA` becomes the
+defensible cell.

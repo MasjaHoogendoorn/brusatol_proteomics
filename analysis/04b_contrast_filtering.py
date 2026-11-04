@@ -8,18 +8,18 @@ replaces that rule with a per-contrast one and reports what changes.
 
 Two analyses are kept strictly apart, because they answer different questions:
 
-  Analysis A  Filter the shipped ProteoFlux results. Fold changes, p-values and
+  the filtered analysis  Filter the shipped ProteoFlux results. Fold changes, p-values and
               the model are ProteoFlux's own and are NOT recomputed; only the BH
               correction is re-applied inside each new testing universe.
               -> which published results meet the new coverage requirement.
 
-  Analysis B  Refit: normalisation, lc_conmed imputation and limma are redone on
+  the refit  Refit: normalisation, lc_conmed imputation and limma are redone on
               the filtered protein set and on the two conditions' samples alone,
               using ProteoFlux v1.10.4's own code (see pf_refit.py).
               -> which results survive an analysis built for the comparison.
 
-Analysis B needs the ProteoFlux environment, so it runs as a subprocess; if that
-environment is absent this stage still produces Analysis A and says so.
+the refit needs the ProteoFlux environment, so it runs as a subprocess; if that
+environment is absent this stage still produces the filtered analysis and says so.
 
 Outputs -> results/filtering/contrast/
 """
@@ -43,23 +43,23 @@ LABEL = {"original": "Original", "coverage": "Contrast-specific >=3/5",
 
 
 def run_refit(cfg, out: Path, argv: list[str]) -> dict | None:
-    """Analysis B, in the ProteoFlux environment. Returns its metadata or None."""
+    """the refit, in the ProteoFlux environment. Returns its metadata or None."""
     py = os.environ.get("PROTEOFLUX_PY", cfg.get("refit", {}).get("python", ""))
     src = os.environ.get("PROTEOFLUX_SRC", cfg.get("refit", {}).get("source", ""))
     meta_path = cfg["output_dir"] / "filtering" / "refit" / "refit_meta.json"
     if not py or not Path(py).exists():
-        print("  PROTEOFLUX_PY not set or missing; skipping Analysis B (refit)")
+        print("  PROTEOFLUX_PY not set or missing; skipping refit")
         return json.loads(meta_path.read_text()) if meta_path.exists() else None
     env = dict(os.environ)
     if src:
         env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
     cmd = [py, str(Path(__file__).resolve().parent / "pf_refit.py")] + argv
-    print("  running Analysis B:", " ".join(cmd))
+    print("  running the refit:", " ".join(cmd))
     r = subprocess.run(cmd, env=env, text=True, capture_output=True)
     sys.stdout.write("".join(f"    {l}\n" for l in r.stdout.strip().splitlines()))
     if r.returncode != 0:
         sys.stderr.write(r.stderr[-3000:])
-        raise SystemExit("pf_refit.py failed; Analysis B not produced")
+        raise SystemExit("pf_refit.py failed; the refit not produced")
     return json.loads(meta_path.read_text())
 
 
@@ -127,7 +127,7 @@ def main(argv: list[str]) -> int:
     rescued.to_csv(out / "rescued_proteins.csv", index=False)
 
     # ----------------------------------------------------------------- #
-    # 2 - Analysis A: filter the shipped results, re-apply BH per universe
+    # 2 - the filtered analysis: filter the shipped results, re-apply BH per universe
     # ----------------------------------------------------------------- #
     a_rows, a_long = [], []
     for cn in contrasts:
@@ -186,7 +186,7 @@ def main(argv: list[str]) -> int:
     recon.to_csv(out / "exclusion_reconciliation.csv", index=False)
 
     # ----------------------------------------------------------------- #
-    # 5 - Analysis B
+    # 5 - the refit
     # ----------------------------------------------------------------- #
     meta = run_refit(cfg, out, argv)
     refit_path = cfg["output_dir"] / "filtering" / "refit" / "refit_long.csv.gz"
@@ -212,9 +212,9 @@ def main(argv: list[str]) -> int:
     master.to_csv(out / "integrated_results.csv.gz", index=False)
     with pd.ExcelWriter(out / "CONTRAST_FILTERING.xlsx", engine="openpyxl") as xw:
         comparison.to_excel(xw, sheet_name="Filter comparison", index=False)
-        analysis_a.to_excel(xw, sheet_name="Analysis A counts", index=False)
+        analysis_a.to_excel(xw, sheet_name="the filtered analysis counts", index=False)
         if analysis_b is not None:
-            analysis_b.to_excel(xw, sheet_name="Analysis B counts", index=False)
+            analysis_b.to_excel(xw, sheet_name="the refit counts", index=False)
         rescued.to_excel(xw, sheet_name="Rescued proteins", index=False)
         norm.to_excel(xw, sheet_name="Normalisation", index=False)
         recon.to_excel(xw, sheet_name="Exclusion reconciliation", index=False)
@@ -323,7 +323,7 @@ def report(cfg, a, out, comparison, analysis_a, analysis_b, rescued, norm, recon
     w("\n## 1 Global versus contrast-specific coverage\n")
     w(comparison.to_markdown(index=False))
 
-    w("\n\n## 2 Analysis A - filtering the shipped ProteoFlux results\n")
+    w("\n\n## 2 the filtered analysis - filtering the shipped ProteoFlux results\n")
     w("Fold changes, p-values and the model are ProteoFlux's own. Only BH is "
       "re-applied, inside each strategy's testing universe. "
       f"`significant_q_and_fc` additionally requires |log2 fold change| >= {fcthr:g}; "
@@ -331,7 +331,7 @@ def report(cfg, a, out, comparison, analysis_a, analysis_b, rescued, norm, recon
     w(analysis_a.to_markdown(index=False))
 
     if analysis_b is not None:
-        w("\n\n## 3 Analysis B - refit after filtering\n")
+        w("\n\n## 3 the refit - refit after filtering\n")
         c = (meta or {}).get("control_full", {})
         if c:
             w("Control: refitting the shipped analysis unchanged (15 samples, all "

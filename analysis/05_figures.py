@@ -123,9 +123,9 @@ def main(argv: list[str]) -> int:
             cfg, tfig_dir, tbt_man,
             pd.read_csv(tdir / "normalisation_offsets.csv", dtype={"sample": str}),
             pd.read_csv(tdir / "normalisation_effect_on_foldchange.csv"))
-        F.t2_foldchange_agreement(cfg, tfig_dir, tbt_man, integrated)
+        F.t2_foldchange_agreement(cfg, tfig_dir, tbt_man, integrated, pfx)
         counts22 = pd.read_csv(tdir / "significance_counts.csv")
-        F.t3_significance_composition(cfg, tfig_dir, tbt_man, integrated, counts22)
+        F.t3_significance_composition(cfg, tfig_dir, tbt_man, integrated, counts22, pfx)
         try:
             import plotly  # noqa: F401
         except ImportError:

@@ -1128,7 +1128,7 @@ def s5_filtered_volcano_grid(cfg, out, man, long, pfx):
     """Q: which published results survive contrast-specific coverage?"""
     fig = _volcano_grid(
         cfg, long, q_col="q_recomputed", col_labels=CONTRAST_LABEL, pfx=pfx,
-        footer="Analysis A - ProteoFlux's own model. Fold changes and p-values are "
+        footer="Same model, filtered - ProteoFlux's own model. Fold changes and p-values are "
                "unchanged; only BH is re-applied, within each panel's own testing "
                "universe.\nEach panel contains only the proteins that universe "
                "contains; nothing a filter removed is drawn.\nColoured: q < 0.05 and "
@@ -1136,7 +1136,7 @@ def s5_filtered_volcano_grid(cfg, out, man, long, pfx):
                "in.   Grey: tested, below a threshold.")
     save(fig, out, "S5_filtered_volcano_grid", cfg,
          "**Contrast-specific filtering applied to the shipped ProteoFlux results "
-         "(Analysis A).** Rows are contrasts, columns filtering strategies. A protein "
+         "(same model, filtered).** Rows are contrasts, columns filtering strategies. A protein "
          "is eligible for a contrast when it has at least three observed values in "
          "each of that contrast's two conditions; the third condition is not "
          "consulted. Black points are retained proteins with Benjamini-Hochberg "
@@ -1151,7 +1151,7 @@ def s5_filtered_volcano_grid(cfg, out, man, long, pfx):
          "the p-values are "
          "ProteoFlux's own and are **not** recomputed, so this panel shows which "
          "published results meet the new coverage requirement, not what a filtered "
-         "analysis would conclude - for that, see S6.", man)
+         "analysis would conclude - for that, see S6, which refits.", man)
 
 
 def s6_refit_volcano_grid(cfg, out, man, refit, pfx):
@@ -1159,7 +1159,7 @@ def s6_refit_volcano_grid(cfg, out, man, refit, pfx):
     long = refit.rename(columns={"log2fc_refit": "log2fc", "q_refit": "q"})
     fig = _volcano_grid(
         cfg, long, q_col="q", col_labels=CONTRAST_LABEL, pfx=pfx,
-        footer="Analysis B - refit. Normalisation, lc_conmed imputation and limma were "
+        footer="Refit after filtering. Normalisation, lc_conmed imputation and limma were "
                "redone on each contrast's own two conditions (10 runs, residual df 8)\n"
                "using ProteoFlux v1.10.4's own code, so the four columns differ only in "
                "the protein set.\nEach panel contains only the proteins its own refit "
@@ -1168,7 +1168,7 @@ def s6_refit_volcano_grid(cfg, out, man, refit, pfx):
                "in.   Grey: tested, below a threshold.")
     save(fig, out, "S6_refit_volcano_grid", cfg,
          "**Differential abundance refitted after contrast-specific filtering "
-         "(Analysis B).** For every panel the pipeline was rerun from log2 "
+         "(refit after filtering).** For every panel the pipeline was rerun from log2 "
          "intensities: median equalisation, `lc_conmed` imputation and the limma "
          "eBayes fit, restricted to the contrast's two conditions and to the protein "
          "set named by the column. The implementation is ProteoFlux v1.10.4's own "
@@ -1675,7 +1675,7 @@ def s5_interactive_figure(cfg, long, master, pfx, q_col="q_recomputed",
         hoverlabel=dict(font_size=12, align="left"),
         legend=dict(groupclick="toggleitem", tracegroupgap=14, itemsizing="constant"),
         title=dict(text="S5 &middot; contrast-specific filtering of the published "
-                        "ProteoFlux results (Analysis A) &mdash; interactive companion",
+                        "ProteoFlux results, same model &mdash; interactive companion",
                    x=0.01, xanchor="left", font=dict(size=15)),
     )
     for a in fig.layout.annotations:
@@ -1711,8 +1711,7 @@ EV_ORDER = ["both >=3/5", "1-2/5 in one", "0/5 in one"]
 EV_STYLE = {"both >=3/5": ("#9A9A9A", "o", True),
             "1-2/5 in one": ("#CC79A7", "o", False),
             "0/5 in one": ("#009E73", "D", True)}
-ANALYSIS_LABEL_22 = {"A": "A\noriginal + limma", "B": "B\ncommon-ref + limma",
-                     "C": "C\noriginal + proDA", "D": "D\ncommon-ref + proDA"}
+# labels come from pfx.TWO_BY_TWO so the figures cannot drift from the tables
 
 
 def t1_normalisation(cfg, out, man, offs, fcshift):
@@ -1728,10 +1727,10 @@ def t1_normalisation(cfg, out, man, offs, fcshift):
     o = o.sort_values(["_k", "sample"]).reset_index(drop=True)
     y = np.arange(len(o))[::-1]
     for i, r in o.iterrows():
-        ax.annotate("", xy=(r.offset_intersection, y[i]), xytext=(r.offset_original, y[i]),
+        ax.annotate("", xy=(r.offset_cc, y[i]), xytext=(r.offset_all, y[i]),
                     arrowprops=dict(arrowstyle="-|>,head_width=0.11,head_length=0.26",
                                     color=cc[r.condition], lw=0.8, shrinkA=1.5, shrinkB=0))
-    ax.scatter(o.offset_original, y, s=13, marker="o", facecolors="white",
+    ax.scatter(o.offset_all, y, s=13, marker="o", facecolors="white",
                edgecolors=[cc[c] for c in o.condition], linewidths=0.8, zorder=4)
     ax.set_yticks(y); ax.set_yticklabels(o["sample"], fontsize=5.8)
     ax.set_ylim(-0.8, len(o) - 0.2)
@@ -1743,8 +1742,8 @@ def t1_normalisation(cfg, out, man, offs, fcshift):
         ax.text(1.005, (yy.min() + yy.max()) / 2, c, color=cc[c], fontsize=7.5,
                 va="center", ha="left", transform=mtransforms.blended_transform_factory(
                     ax.transAxes, ax.transData))
-    ax.text(0.985, 0.97, "\u25cb  all observed cells (A, C)\n"
-                         "\u2192  complete-case set (B, D)",
+    ax.text(0.985, 0.97, "\u25cb  all-observed reference\n"
+                         "\u2192  complete-case reference",
             transform=ax.transAxes, fontsize=6.2, color=grey, va="top", ha="right",
             linespacing=1.6)
     panel(ax, "A", (-0.155, 1.10))
@@ -1753,9 +1752,9 @@ def t1_normalisation(cfg, out, man, offs, fcshift):
     t = fcshift.set_index("contrast").loc[cfg["contrasts"]]
     yy = np.arange(len(t))[::-1]
     ax.axvline(0, color=cfg["figures"]["annotation_red"], lw=0.6, ls=(0, (3, 2)), zorder=1)
-    ax.barh(yy, t.median_dlog2fc_B_minus_A, height=0.42, color="#2B2B2B", zorder=3)
+    ax.barh(yy, t.median_dlog2fc_cc_minus_all, height=0.42, color="#2B2B2B", zorder=3)
     for i, (cn, r) in enumerate(t.iterrows()):
-        v = r.median_dlog2fc_B_minus_A
+        v = r.median_dlog2fc_cc_minus_all
         ax.annotate(f"{v:+.2f}", (v, yy[i]), xytext=(0, 9),
                     textcoords="offset points", fontsize=6.4, va="bottom",
                     ha="center", fontweight="bold")
@@ -1788,8 +1787,10 @@ def t1_normalisation(cfg, out, man, offs, fcshift):
          "which reference is correct.", man)
 
 
-def t2_foldchange_agreement(cfg, out, man, integrated, pairs=(("A", "B"), ("A", "C"),
-                                                              ("B", "D"))):
+def t2_foldchange_agreement(cfg, out, man, integrated, pfx22,
+                            pairs=(("all_impute", "cc_impute"),
+                                   ("all_impute", "all_proda"),
+                                   ("cc_impute", "cc_proda"))):
     """Q: where do the four analyses disagree about the size of an effect?"""
     grey = cfg["figures"]["neutral"]
     red = cfg["figures"]["annotation_red"]
@@ -1827,10 +1828,12 @@ def t2_foldchange_agreement(cfg, out, man, integrated, pairs=(("A", "B"), ("A", 
                 ha="right", va="bottom", fontsize=6.4, fontweight="bold")
         ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim)
         ax.set_aspect("equal")
-        ax.set_xlabel(f"log$_2$FC, {x}")
-        ax.set_ylabel(f"log$_2$FC, {y}")
-        ax.set_title(f"{x} vs {y}: " + ("normalisation" if {x, y} in ({"A", "B"},)
-                                        else "model"), fontsize=7.5, pad=4)
+        dx_, dy_ = pfx22.tbt_display(x), pfx22.tbt_display(y)
+        ax.set_xlabel(f"log$_2$FC, {dx_}")
+        ax.set_ylabel(f"log$_2$FC, {dy_}")
+        same_model = (pfx22.TWO_BY_TWO[x]["model"] == pfx22.TWO_BY_TWO[y]["model"])
+        ax.set_title(f"{dx_}  vs  {dy_}\n" + ("normalisation" if same_model else "model"),
+                     fontsize=7.0, pad=4)
         minor_x(ax); minor_y(ax)
         panel(ax, "ABC"[k], (-0.30, 1.13))
     axes[0].legend(loc="upper left", fontsize=6.0, handletextpad=0.4,
@@ -1857,12 +1860,11 @@ def t2_foldchange_agreement(cfg, out, man, integrated, pairs=(("A", "B"), ("A", 
          "distance from the identity line is comparable across panels.", man)
 
 
-def t3_significance_composition(cfg, out, man, integrated, counts):
+def t3_significance_composition(cfg, out, man, integrated, counts, pfx22):
     """Q: what is each analysis's hit list actually made of?"""
     grey = cfg["figures"]["neutral"]
     contrasts = cfg["contrasts"]
-    order = ["A", "B", "C", "D"]
-    have = [k for k in order if f"significant_{k}" in integrated]
+    have = [k for k in pfx22.TBT_ORDER if f"significant_{k}" in integrated]
     fig, axes = plt.subplots(1, len(contrasts), figsize=(fw(cfg), 74 * MM),
                              sharey=True, sharex=True)
     # one scale for every panel, so bar lengths are comparable across contrasts
@@ -1873,7 +1875,8 @@ def t3_significance_composition(cfg, out, man, integrated, counts):
           / max(1, int(t[f"significant_{k}"].sum()))
           for cn in contrasts
           for t in [integrated[integrated.contrast == cn]]
-          for k in have if k in ("A", "B") and int(t[f"significant_{k}"].sum())]
+          for k in have if pfx22.TWO_BY_TWO[k]["model"].startswith("lc_conmed")
+          and int(t[f"significant_{k}"].sum())]
     for i, cn in enumerate(contrasts):
         ax = axes[i]
         t = integrated[integrated.contrast == cn]
@@ -1891,7 +1894,7 @@ def t3_significance_composition(cfg, out, man, integrated, counts):
             ax.annotate(f"{int(v)}", (v, k), xytext=(4, 0), textcoords="offset points",
                         va="center", fontsize=6.4, fontweight="bold")
         ax.set_yticks(yy)
-        ax.set_yticklabels([ANALYSIS_LABEL_22[k] for k in have], fontsize=6.4)
+        ax.set_yticklabels([pfx22.tbt_display(k) for k in have], fontsize=7.0)
         ax.set_ylim(-0.6, len(have) - 0.4)
         ax.set_xlim(0, xmax)
         ax.set_xlabel("Proteins at q < 0.05")
@@ -1931,13 +1934,14 @@ def t3_significance_composition(cfg, out, man, integrated, counts):
 # it cannot drift from them; a test checks every count against those tables.   #
 # The static figures remain the ones of record.                                #
 # --------------------------------------------------------------------------- #
-TBT_ANALYSIS = {"A": "A &middot; original norm + limma",
-                "B": "B &middot; common-reference + limma",
-                "C": "C &middot; original norm + proDA",
-                "D": "D &middot; common-reference + proDA"}
+def _tbt_head(pfx22, k):
+    d = pfx22.TWO_BY_TWO[k]
+    return (f"{d['display'].replace(chr(0xb7), ' &middot; ')}"
+            f"<br><span style='font-weight:400;color:#5A5A5A'>"
+            f"{d['norm']} reference, {d['model']}</span>")
 
 
-def _tbt_counts_fig(cfg, counts, have):
+def _tbt_counts_fig(cfg, counts, have, pfx22):
     import plotly.graph_objects as go
     thr = float(cfg["qvalue_threshold"])
     fig = go.Figure()
@@ -1945,12 +1949,13 @@ def _tbt_counts_fig(cfg, counts, have):
         s = counts[counts.analysis == k].set_index("contrast").reindex(cfg["contrasts"])
         fig.add_trace(go.Bar(
             x=[c.replace("_vs_", " vs ") for c in s.index],
-            y=s.significant_q, name=k,
-            marker_color="#2B2B2B" if k in ("A", "B") else "#009E73",
-            marker_pattern_shape="" if k in ("A", "C") else "/",
+            y=s.significant_q, name=pfx22.tbt_display(k),
+            marker_color="#2B2B2B" if pfx22.TWO_BY_TWO[k]["model"].startswith("lc_")
+            else "#009E73",
+            marker_pattern_shape="" if pfx22.TWO_BY_TWO[k]["matrix"] == "all" else "/",
             customdata=np.column_stack([s.n_tested, s.significant_q_and_fc,
                                         s.n_not_estimable]),
-            hovertemplate=("<b>%{x} &mdash; " + k + "</b><br>"
+            hovertemplate=("<b>%{x} &mdash; " + pfx22.tbt_display(k) + "</b><br>"
                            f"q &lt; {thr}: %{{y}}<br>"
                            "and |log2FC| &ge; 1: %{customdata[1]}<br>"
                            "tested: %{customdata[0]}<br>"
@@ -1963,14 +1968,15 @@ def _tbt_counts_fig(cfg, counts, have):
     return fig
 
 
-def _tbt_scatter_fig(cfg, integrated, pairs):
+def _tbt_scatter_fig(cfg, integrated, pairs, pfx22):
     from plotly.subplots import make_subplots
     import plotly.graph_objects as go
     t = integrated[integrated.contrast == "A_vs_WT"]
     lim = float(np.ceil(np.nanmax(np.abs(np.concatenate(
         [t[f"log2fc_{k}"].to_numpy(float) for x, y in pairs for k in (x, y)])))))
     fig = make_subplots(rows=1, cols=len(pairs), horizontal_spacing=0.06,
-                        subplot_titles=[f"{x} vs {y}" for x, y in pairs])
+                        subplot_titles=[f"{pfx22.tbt_display(x)} vs "
+                                        f"{pfx22.tbt_display(y)}" for x, y in pairs])
     for i, (x, y) in enumerate(pairs, start=1):
         for ev in EV_ORDER:
             s = t[t.evidence == ev]
@@ -1985,16 +1991,20 @@ def _tbt_scatter_fig(cfg, integrated, pairs):
                     s[f"q_{x}"], s[f"q_{y}"],
                     s.observed_WT, s.observed_A, s.observed_B]),
                 hovertemplate=("<b>%{customdata[0]}</b> %{customdata[1]}<br>"
-                               f"log2FC {x} %{{x:.2f}} &nbsp; q %{{customdata[2]:.2e}}<br>"
-                               f"log2FC {y} %{{y:.2f}} &nbsp; q %{{customdata[3]:.2e}}<br>"
+                               f"log2FC {pfx22.tbt_display(x)} %{{x:.2f}} &nbsp; "
+                               f"q %{{customdata[2]:.2e}}<br>"
+                               f"log2FC {pfx22.tbt_display(y)} %{{y:.2f}} &nbsp; "
+                               f"q %{{customdata[3]:.2e}}<br>"
                                "observed WT %{customdata[4]}/5 A %{customdata[5]}/5 "
                                "B %{customdata[6]}/5<extra></extra>")),
                 row=1, col=i)
         fig.add_trace(go.Scattergl(x=[-lim, lim], y=[-lim, lim], mode="lines",
                                    line=dict(color="#B02418", width=1, dash="dash"),
                                    showlegend=False, hoverinfo="skip"), row=1, col=i)
-        fig.update_xaxes(range=[-lim, lim], title_text=f"log2FC, {x}", row=1, col=i)
-        fig.update_yaxes(range=[-lim, lim], title_text=f"log2FC, {y}", row=1, col=i,
+        fig.update_xaxes(range=[-lim, lim],
+                         title_text=f"log2FC, {pfx22.tbt_display(x)}", row=1, col=i)
+        fig.update_yaxes(range=[-lim, lim],
+                         title_text=f"log2FC, {pfx22.tbt_display(y)}", row=1, col=i,
                          scaleanchor=f"x{i if i > 1 else ''}", scaleratio=1)
     fig.update_layout(template="simple_white", height=430,
                       margin=dict(l=70, r=30, t=50, b=55),
@@ -2003,7 +2013,7 @@ def _tbt_scatter_fig(cfg, integrated, pairs):
     return fig
 
 
-def _tbt_composition_fig(cfg, integrated, have):
+def _tbt_composition_fig(cfg, integrated, have, pfx22):
     from plotly.subplots import make_subplots
     import plotly.graph_objects as go
     fig = make_subplots(rows=1, cols=len(cfg["contrasts"]), shared_yaxes=True,
@@ -2055,22 +2065,24 @@ def _tbt_table(robust, have):
 
 def two_by_two_interactive(cfg, out, counts, integrated, robust, validation, pfx):
     """Write the one-page interactive summary of the 2 x 2."""
-    have = [k for k in ("A", "B", "C", "D") if f"significant_{k}" in integrated]
-    pairs = [(x, y) for x, y in (("A", "B"), ("A", "C"), ("B", "D"))
+    have = [k for k in pfx.TBT_ORDER if f"significant_{k}" in integrated]
+    pairs = [(x, y) for x, y in (("all_impute", "cc_impute"),
+                                 ("all_impute", "all_proda"),
+                                 ("cc_impute", "cc_proda"))
              if f"log2fc_{x}" in integrated and f"log2fc_{y}" in integrated]
-    figs = [_tbt_counts_fig(cfg, counts, have),
-            _tbt_scatter_fig(cfg, integrated, pairs),
-            _tbt_composition_fig(cfg, integrated, have)]
+    figs = [_tbt_counts_fig(cfg, counts, have, pfx),
+            _tbt_scatter_fig(cfg, integrated, pairs, pfx),
+            _tbt_composition_fig(cfg, integrated, have, pfx)]
     blocks = [f.to_html(include_plotlyjs=(i == 0), full_html=False,
                         config={"displaylogo": False})
               for i, f in enumerate(figs)]
 
-    av = validation["A_vs_shipped"]
+    av = validation["baseline_vs_shipped"]
     v = validation.get("versions", {})
     thr = cfg["qvalue_threshold"]
     fcthr = cfg.get("log2fc_threshold", 1.0)
     counts_tbl = ["<table><thead><tr><th>contrast</th>"
-                  + "".join(f"<th>{TBT_ANALYSIS[k]}</th>" for k in have)
+                  + "".join(f"<th>{_tbt_head(pfx, k)}</th>" for k in have)
                   + "</tr></thead><tbody>"]
     for cn in cfg["contrasts"]:
         cells = []
@@ -2118,7 +2130,7 @@ measurements are handled during inference. Nothing is filtered out of any
 analysis.</p>
 
 <div class="box">
-<b>Controls.</b> Analysis A reproduces the delivered Biozentrum result to
+<b>Controls.</b> <code>all&middot;impute</code> reproduces the delivered Biozentrum result to
 max |&Delta;log2FC| = {av['max_abs_dlog2fc']:.1e} and max |&Delta;q| =
 {av['max_abs_dq']:.1e}, with identical significant sets &mdash;
 {', '.join(f"{n} ({c.replace('_vs_', ' vs ')})"

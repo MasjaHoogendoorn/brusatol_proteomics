@@ -1,21 +1,22 @@
 #!/usr/bin/env python
 """Stage 7 - a controlled 2 x 2: normalisation reference x inference method.
 
-                      | lc_conmed + limma/eBayes | proDA
-  ------------------- | ------------------------ | --------------------------
-  median_equalization | A  Biozentrum baseline   | C  original norm + proDA
-  ..._intersection    | B  common-reference      | D  common-reference + proDA
+  reference \ model   | lc_conmed + limma/eBayes | proDA
+  ------------------- | ------------------------ | ----------
+  all observed cells  | all-impute (baseline)    | all-proDA
+  complete-case set   | cc-impute                | cc-proDA
 
 Everything outside those two axes is held fixed: the same 3582 protein groups,
 the same 15 runs, the same three contrasts in the same direction, the same
 protein and sample order, and genuine missing values preserved throughout.
 
-A and B share one normalised matrix each with C and D respectively, and the
-script asserts that identity bit-for-bit before any model is fitted, so a
-difference between A and C cannot be a normalisation difference in disguise.
+The two analyses on each row share one normalised matrix, and the script
+asserts that identity bit-for-bit before any model is fitted, so a difference
+between all-impute and all-proDA cannot be a normalisation difference in
+disguise.
 
-Needs the ProteoFlux environment (proteoflux v1.10.4 + inmoose) for A and B,
-and the R environment (Bioconductor proDA) for C and D. Outputs go to
+Needs the ProteoFlux environment (proteoflux v1.10.4 + inmoose) for the impute
+row, and the R environment (Bioconductor proDA) for the proDA row. Outputs go to
 results/two_by_two/.
 
 Usage:  python 07_two_by_two.py [config.yaml]
@@ -38,13 +39,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pfx
 import repro_biozentrum as repro
 
-ANALYSES = ["A", "B", "C", "D"]
-NORM_OF = {"A": "original", "B": "intersection", "C": "original", "D": "intersection"}
-METHOD_OF = {"A": "lc_conmed + limma", "B": "lc_conmed + limma",
-             "C": "proDA", "D": "proDA"}
-LABEL = {"A": "A  original norm + limma", "B": "B  common-reference + limma",
-         "C": "C  original norm + proDA", "D": "D  common-reference + proDA"}
-PRODA_TAG = {"C": "norm_original", "D": "norm_intersection"}
+ANALYSES = pfx.TBT_ORDER
+LABEL = {k: pfx.TWO_BY_TWO[k]["display"] for k in ANALYSES}
+PRODA_TAG = {"all_proda": "all", "cc_proda": "cc"}
 
 
 # --------------------------------------------------------------------------- #
@@ -185,9 +182,9 @@ def main(cfgarg: str | None = None) -> int:
         "n_complete_case_proteins": n_complete,
         "seed": seed,
         "missing_cells": int(nan_ref.sum()),
-        "missingness_preserved_original": bool((np.isnan(N_orig) == nan_ref).all()),
-        "missingness_preserved_intersection": bool((np.isnan(N_int) == nan_ref).all()),
-        "sha_N_original": sha(N_orig), "sha_N_intersection": sha(N_int),
+        "missingness_preserved_all": bool((np.isnan(N_orig) == nan_ref).all()),
+        "missingness_preserved_cc": bool((np.isnan(N_int) == nan_ref).all()),
+        "sha_N_all": sha(N_orig), "sha_N_cc": sha(N_int),
         "matrices_differ": bool(sha(N_orig) != sha(N_int)),
     }
     # the shipped normalised layer must equal our recomputed original one
@@ -202,20 +199,20 @@ def main(cfgarg: str | None = None) -> int:
     # 2 A and B - lc_conmed + limma on each matrix
     # ----------------------------------------------------------------- #
     print("limma half:")
-    resA = limma_analysis(a, N_orig, raw_fs, seed, "A")
-    resB = limma_analysis(a, N_int, raw_fs, seed, "B")
-    longs = {"A": limma_long(resA, cfg), "B": limma_long(resB, cfg)}
-    for k in ("A", "B"):
+    resA = limma_analysis(a, N_orig, raw_fs, seed, "all_impute")
+    resB = limma_analysis(a, N_int, raw_fs, seed, "cc_impute")
+    longs = {"all_impute": limma_long(resA, cfg), "cc_impute": limma_long(resB, cfg)}
+    for k in ("all_impute", "cc_impute"):
         n = {cn: int((longs[k].query("contrast == @cn").qvalue < cfg["qvalue_threshold"]).sum())
              for cn in resA["contrast_names"]}
-        print(f"  {LABEL[k]:34s} q<0.05: {n}")
+        print(f"  {LABEL[k]:12s} q<0.05: {n}")
 
-    # A must still be the delivered analysis
+    # all-impute must still be the delivered analysis
     ship = {c: np.asarray(a.varm[k], dtype=float)
             for c, k in (("log2fc", "log2fc"), ("q", "q_ebayes"), ("p", "p_ebayes"))}
     order = [str(x) for x in a.uns["contrast_names"]]
     idx = [resA["contrast_names"].index(c) for c in order]
-    checks["A_vs_shipped"] = {
+    checks["baseline_vs_shipped"] = {
         "max_abs_dlog2fc": float(np.nanmax(np.abs(resA["log2fc"][:, idx] - ship["log2fc"]))),
         "max_abs_dq": float(np.nanmax(np.abs(resA["q_ebayes"][:, idx] - ship["q"]))),
         "significant_reproduced": [int(x) for x in
@@ -224,18 +221,18 @@ def main(cfgarg: str | None = None) -> int:
                                 (ship["q"] < cfg["qvalue_threshold"]).sum(axis=0)],
         "contrast_order": order,
     }
-    print(f"  A vs delivered: max |dlog2FC| {checks['A_vs_shipped']['max_abs_dlog2fc']:.2e}, "
-          f"max |dq| {checks['A_vs_shipped']['max_abs_dq']:.2e}, "
-          f"counts {checks['A_vs_shipped']['significant_reproduced']} vs "
-          f"{checks['A_vs_shipped']['significant_shipped']}")
+    print(f"  all\u00b7impute vs delivered: max |dlog2FC| {checks['baseline_vs_shipped']['max_abs_dlog2fc']:.2e}, "
+          f"max |dq| {checks['baseline_vs_shipped']['max_abs_dq']:.2e}, "
+          f"counts {checks['baseline_vs_shipped']['significant_reproduced']} vs "
+          f"{checks['baseline_vs_shipped']['significant_shipped']}")
 
     # ----------------------------------------------------------------- #
     # 3 C and D - proDA on the same two matrices, missing values kept
     # ----------------------------------------------------------------- #
-    mp_o, meta_p = write_proda_input(N_orig, ids, samples, conditions, inp, "norm_original")
-    mp_i, _ = write_proda_input(N_int, ids, samples, conditions, inp, "norm_intersection")
+    mp_o, meta_p = write_proda_input(N_orig, ids, samples, conditions, inp, "all")
+    mp_i, _ = write_proda_input(N_int, ids, samples, conditions, inp, "cc")
     # the matrices handed to proDA must be the same ones limma was given
-    for tag, mat, path in (("original", N_orig, mp_o), ("intersection", N_int, mp_i)):
+    for tag, mat, path in (("all", N_orig, mp_o), ("cc", N_int, mp_i)):
         back = pd.read_csv(path, sep="\t", index_col=0).to_numpy(dtype=float)
         checks[f"proda_input_matches_{tag}"] = bool(
             np.allclose(back, mat, equal_nan=True, rtol=0, atol=5e-7)
@@ -245,22 +242,22 @@ def main(cfgarg: str | None = None) -> int:
     have_r = Path(rs).exists() or rs == "Rscript"
     if have_r:
         print("proDA half:")
-        for k in ("C", "D"):
+        for k in ("all_proda", "cc_proda"):
             run_proda(rs, here / "proda_fit.R",
-                      mp_o if k == "C" else mp_i, meta_p, pro, PRODA_TAG[k])
+                      mp_o if k == "all_proda" else mp_i, meta_p, pro, PRODA_TAG[k])
             longs[k] = proda_long(pro, PRODA_TAG[k])
             n = {cn: int((longs[k].query("contrast == @cn").qvalue
                           < cfg["qvalue_threshold"]).sum()) for cn in resA["contrast_names"]}
-            print(f"  {LABEL[k]:34s} q<0.05: {n}")
+            print(f"  {LABEL[k]:12s} q<0.05: {n}")
     else:
-        print("Rscript not found; C and D skipped (set PROTEOFLUX_R)")
+        print("Rscript not found; the proDA analyses were skipped (set PROTEOFLUX_R)")
 
     # ----------------------------------------------------------------- #
     # 4 persist
     # ----------------------------------------------------------------- #
     offs = pd.DataFrame({
         "sample": [s.split("_")[0] for s in samples], "condition": conditions,
-        "offset_original": off_orig, "offset_intersection": off_int,
+        "offset_all": off_orig, "offset_cc": off_int,
         "difference": off_int - off_orig,
     })
     offs.to_csv(out / "normalisation_offsets.csv", index=False)
@@ -274,7 +271,7 @@ def main(cfgarg: str | None = None) -> int:
     checks["analyses_run"] = sorted(longs)
     checks["versions"] = {"proteoflux": "1.10.4 (pinned checkout)",
                           "numpy": np.__version__, "pandas": pd.__version__}
-    fi = pro / f"proda_{PRODA_TAG['C']}_fitinfo.tsv"
+    fi = pro / f"proda_{PRODA_TAG['all_proda']}_fitinfo.tsv"
     if fi.exists():
         info = pd.read_csv(fi, sep="\t")
         checks["versions"]["proDA"] = str(info.proDA_version.iloc[0])

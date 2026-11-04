@@ -28,12 +28,14 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pfx
 
-ANALYSES = ["A", "B", "C", "D"]
-LABEL = {"A": "A original norm + limma", "B": "B common-ref + limma",
-         "C": "C original norm + proDA", "D": "D common-ref + proDA"}
-NORM = {"A": "original", "B": "intersection", "C": "original", "D": "intersection"}
-MODEL = {"A": "lc_conmed + limma", "B": "lc_conmed + limma",
-         "C": "proDA", "D": "proDA"}
+ANALYSES = pfx.TBT_ORDER
+LABEL = {k: pfx.TWO_BY_TWO[k]["display"] for k in ANALYSES}
+NORM = {k: pfx.TWO_BY_TWO[k]["norm"] for k in ANALYSES}
+MODEL = {k: pfx.TWO_BY_TWO[k]["model"] for k in ANALYSES}
+PAIRS = [("all_impute", "cc_impute"),      # normalisation, holding the model
+         ("all_proda", "cc_proda"),
+         ("all_impute", "all_proda"),      # model, holding the normalisation
+         ("cc_impute", "cc_proda")]
 EVIDENCE = ["both >=3/5", "1-2/5 in one", "0/5 in one"]
 
 
@@ -52,7 +54,7 @@ def wide(long: pd.DataFrame) -> pd.DataFrame:
     """One row per protein x contrast, one column block per analysis."""
     keep = ["protein_id", "contrast", "log2fc", "pvalue", "qvalue", "estimable"]
     w = None
-    for k in sorted(long.analysis.unique()):
+    for k in [a for a in ANALYSES if a in set(long.analysis)]:
         t = long[long.analysis == k][keep].rename(columns={
             "log2fc": f"log2fc_{k}", "pvalue": f"p_{k}",
             "qvalue": f"q_{k}", "estimable": f"estimable_{k}"})
@@ -104,7 +106,7 @@ def main(argv) -> int:
     conds, contrasts = cfg["conditions"], cfg["contrasts"]
 
     long = pd.read_csv(out / "results_long.csv.gz", dtype={"protein_id": str})
-    have = sorted(long.analysis.unique())
+    have = [k for k in ANALYSES if k in set(long.analysis)]
     print("analyses present:", have)
     w = wide(long)
 
@@ -130,15 +132,15 @@ def main(argv) -> int:
     # 1 normalisation: A vs B
     # ----------------------------------------------------------------- #
     offs = pd.read_csv(out / "normalisation_offsets.csv", dtype={"sample": str})
-    by_cond = (offs.groupby("condition")[["offset_original", "offset_intersection",
+    by_cond = (offs.groupby("condition")[["offset_all", "offset_cc",
                                           "difference"]].agg(["mean", "median"]))
     by_cond.to_csv(out / "normalisation_by_condition.csv")
 
     norm_rows = []
-    if "B" in have:
+    if "cc_impute" in have and "all_impute" in have:
         for cn in contrasts:
             s = w[w.contrast == cn]
-            d = (s.log2fc_B - s.log2fc_A).to_numpy()
+            d = (s.log2fc_cc_impute - s.log2fc_all_impute).to_numpy()
             d = d[np.isfinite(d)]
             mean_ab = np.nanmean(np.asarray(a.layers["lognorm"], float), axis=0)[
                 s.protein_id.map(pos).to_numpy()]
@@ -146,12 +148,12 @@ def main(argv) -> int:
             fin = np.isfinite(d)
             norm_rows.append({
                 "contrast": cn, "n": int(len(d)),
-                "median_dlog2fc_B_minus_A": float(np.median(d)),
+                "median_dlog2fc_cc_minus_all": float(np.median(d)),
                 "sd_dlog2fc": float(np.std(d)),
                 "max_abs_dlog2fc": float(np.max(np.abs(d))),
                 "n_abs_shift_gt_0.1": int((np.abs(d) > 0.1).sum()),
-                "sign_changes": int((np.sign(s.log2fc_A.to_numpy()[fin])
-                                     != np.sign(s.log2fc_B.to_numpy()[fin])).sum()),
+                "sign_changes": int((np.sign(s.log2fc_all_impute.to_numpy()[fin])
+                                     != np.sign(s.log2fc_cc_impute.to_numpy()[fin])).sum()),
                 "corr_shift_with_abundance": float(np.corrcoef(
                     np.abs(d), mean_ab[fin])[0, 1]) if len(d) > 2 else np.nan,
                 "corr_shift_with_min_observed": float(np.corrcoef(
@@ -163,8 +165,7 @@ def main(argv) -> int:
     # ----------------------------------------------------------------- #
     # 2 agreement, overall and by measurement evidence
     # ----------------------------------------------------------------- #
-    pairs = [("A", "B"), ("C", "D"), ("A", "C"), ("B", "D")]
-    pairs = [(x, y) for x, y in pairs if x in have and y in have]
+    pairs = [(x, y) for x, y in PAIRS if x in have and y in have]
     agree_all = pd.concat([agreement(w, x, y, thr, fcthr) for x, y in pairs],
                           ignore_index=True)
     agree_ev = pd.concat([agreement(w, x, y, thr, fcthr, w.evidence.to_numpy())
@@ -266,15 +267,15 @@ def report(cfg, out, counts, offs, by_cond, norm_fc, agree_all, agree_ev,
     w(f"- complete-case proteins defining the common reference: "
       f"**{val['n_complete_case_proteins']}** of {val['n_proteins']}\n"
       f"- missing-value mask preserved by both normalisations: "
-      f"{val['missingness_preserved_original']} / "
-      f"{val['missingness_preserved_intersection']}\n"
+      f"{val['missingness_preserved_all']} / "
+      f"{val['missingness_preserved_cc']}\n"
       f"- the two normalised matrices differ: {val['matrices_differ']} "
-      f"(sha {val['sha_N_original']} vs {val['sha_N_intersection']})\n"
-      f"- A's matrix is the one proDA received for C, and B's the one for D: "
-      f"{val.get('proda_input_matches_original')} / "
-      f"{val.get('proda_input_matches_intersection')}\n")
-    av = val["A_vs_shipped"]
-    w(f"- **A still reproduces the delivered analysis**: max |dlog2FC| "
+      f"(sha {val['sha_N_all']} vs {val['sha_N_cc']})\n"
+      f"- each row's two analyses were handed the same matrix: "
+      f"{val.get('proda_input_matches_all')} / "
+      f"{val.get('proda_input_matches_cc')}\n")
+    av = val["baseline_vs_shipped"]
+    w(f"- **all\u00b7impute still reproduces the delivered analysis**: max |dlog2FC| "
       f"{av['max_abs_dlog2fc']:.1e}, max |dq| {av['max_abs_dq']:.1e}, "
       f"significant {av['significant_reproduced']} vs delivered "
       f"{av['significant_shipped']} for {av['contrast_order']}.\n")
@@ -284,7 +285,7 @@ def report(cfg, out, counts, offs, by_cond, norm_fc, agree_all, agree_ev,
       "so a change there is a change in the estimates and not in the universe.\n")
     w(counts.drop(columns=["label"]).to_markdown(index=False))
 
-    w("\n\n## 2 Normalisation (A vs B)\n")
+    w("\n\n## 2 Normalisation (all\u00b7impute vs cc\u00b7impute)\n")
     w("Per-sample offsets, log2:\n")
     w(offs.to_markdown(index=False))
     w("\n\nBy condition:\n")

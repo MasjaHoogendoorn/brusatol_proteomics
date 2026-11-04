@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Analysis B: refit normalisation, imputation and limma after contrast-specific
+"""Refit after filtering: redo normalisation, imputation and limma after contrast-specific
 filtering, using ProteoFlux v1.10.4's own code.
 
 Run under the ProteoFlux environment (see README). Called by 04_filtering.py;

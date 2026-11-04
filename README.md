@@ -21,7 +21,7 @@ inputs ─► 1 validate + QC ─► 2 preprocessing ─► 3 differential ─�
 | 3 | `03_differential.py` + `proda_fit.R` | Which differences survive a model that treats missing values as unknown? | `results/differential` |
 | 4 | `04_filtering.py` | Does restricting the protein set change the normalisation, and is missingness explained by abundance? | `results/filtering` |
 | 4b | `04b_contrast_filtering.py` + `pf_refit.py` | Per-contrast coverage instead of a global one: what is rescued, and what survives refitting with ProteoFlux's own code? | `results/filtering/{contrast,refit}` |
-| 7 | `07_two_by_two.py` + `07b_two_by_two_compare.py` | Normalisation reference x inference method, as a controlled 2x2 on one fixed protein set. | `results/two_by_two` |
+| 7 | `07_two_by_two.py` + `07b_two_by_two_compare.py` | Normalisation reference x inference method, as a controlled 2x2 on one fixed protein set: all·impute (the delivered analysis), cc·impute, all·proDA, cc·proDA. | `results/two_by_two` |
 | 5 | `05_figures.py` | — | `results/figures/{main,supplementary,filtering,two_by_two}` |
 | 6 | `06_export_prone.py` | Hand-off: the unprocessed intensities for the external PRONE normalisation benchmark. | `results/prone_export` |
 

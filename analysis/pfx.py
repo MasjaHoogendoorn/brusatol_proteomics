@@ -589,3 +589,35 @@ def bh(p: np.ndarray) -> np.ndarray:
     adj[o] = np.minimum.accumulate((v[o] * n / np.arange(1, n + 1))[::-1])[::-1]
     q[ok] = np.clip(adj, 0, 1)
     return q
+
+
+# --------------------------------------------------------------------------- #
+# The 2 x 2 (stage 7): one definition of the four analyses.                    #
+#                                                                              #
+# Named for their two axes rather than lettered, because the conditions in     #
+# this experiment are already called A and B: "analysis A" beside "condition   #
+# A" is a misreading waiting to happen.                                        #
+#                                                                              #
+#   all / cc     which proteins define the normalisation reference - every     #
+#                observed cell, or the 2117 measured in all 15 runs            #
+#   impute/proDA lc_conmed + limma/eBayes, or proDA's dropout model            #
+#                                                                              #
+# The key is the safe form used in column names and filenames; `display` is    #
+# what a reader sees.                                                          #
+# --------------------------------------------------------------------------- #
+TWO_BY_TWO = {
+    "all_impute": {"display": "all·impute", "norm": "all-observed",
+                   "model": "lc_conmed + limma", "matrix": "all",
+                   "note": "the delivered Biozentrum analysis"},
+    "cc_impute":  {"display": "cc·impute", "norm": "complete-case",
+                   "model": "lc_conmed + limma", "matrix": "cc", "note": ""},
+    "all_proda":  {"display": "all·proDA", "norm": "all-observed",
+                   "model": "proDA", "matrix": "all", "note": ""},
+    "cc_proda":   {"display": "cc·proDA", "norm": "complete-case",
+                   "model": "proDA", "matrix": "cc", "note": ""},
+}
+TBT_ORDER = ["all_impute", "cc_impute", "all_proda", "cc_proda"]
+
+
+def tbt_display(key: str) -> str:
+    return TWO_BY_TWO[key]["display"]

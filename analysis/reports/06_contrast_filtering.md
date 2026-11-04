@@ -26,11 +26,11 @@ Report 05 established that filtering the protein set changes the normalisation,
 so "the old results with rows deleted" is not the same object as "an analysis of
 the filtered set". Both are reported, and they are never mixed in one panel.
 
-**Analysis A** filters the shipped results. Fold changes, p-values and the model
+**Filtered (same model)** filters the shipped results. Fold changes, p-values and the model
 are ProteoFlux's own; only BH is re-applied inside each new testing universe.
 It answers *which published results meet the new coverage requirement*.
 
-**Analysis B** refits: median equalisation, `lc_conmed` imputation and the limma
+**Refit after filtering** refits: median equalisation, `lc_conmed` imputation and the limma
 eBayes fit are redone on the filtered protein set and on the contrast's own ten
 runs. It answers *what an analysis built for this comparison concludes*.
 
@@ -62,7 +62,7 @@ separate pairwise runs, which is what `pf_refit.py` does: each contrast gets its
 own normalisation reference, its own imputation and its own eBayes prior.
 
 **Consequence, stated explicitly:** a pairwise refit changes two things at once —
-the protein set and the sample set. The `original` column of Analysis B is the
+the protein set and the sample set. The `original` column of the refit is the
 control that separates them. It applies no protein filter, so
 
 - shipped → `original` is the pairwise-design effect,
@@ -122,7 +122,7 @@ not merely more permissive for B vs WT — it is also less distorting.
 
 ### Which differential-abundance results remain supported after refitting?
 
-| contrast | Analysis A (filtered original) | Analysis B (refit) | in both |
+| contrast | filtered, same model | refit | in both |
 |---|---|---|---|
 | A vs WT | 415 | **15** | 15 |
 | B vs WT | 22 | **14** | 12 |
@@ -130,16 +130,16 @@ not merely more permissive for B vs WT — it is also less distorting.
 
 Under the stricter combined strategy the refit gives 11 / **0** / 13.
 
-Three observations. First, Analysis A and Analysis B disagree by a factor of
+Three observations. First, the filtered and the refitted analysis disagree by a factor of
 ~28 for A vs WT: filtering the old results is far more permissive than redoing
 the analysis, and the former should not be presented as a filtered result.
-Second, every one of the 15 refit hits for A vs WT is also in Analysis A, so the
+Second, every one of the 15 refit hits for A vs WT is also in the filtered analysis, so the
 refit is a strict subset there; for A vs B it is not (16 of 25 are new), again
 because the pairwise prior differs. Third, **B vs WT drops to zero** once the
 biological exclusions are also applied, so the 14 hits are not robust to that
 choice and should be treated as provisional.
 
-### Why Analysis A and Analysis B disagree so sharply
+### Why the filtered and the refitted analysis disagree so sharply
 
 The gap is not filtering. Holding the protein set fixed at the 2813 proteins
 that pass the A vs WT filter, and changing only the model:
@@ -184,7 +184,7 @@ count is kept in every table because the published ProteoFlux list is q-only.
 The threshold matters where the hits are weak and barely at all where they are
 not: A vs WT S5 falls 415 -> 215, while S6 stays 15 -> 15 and A vs WT combined
 stays 11 -> 11. In other words every protein the refit calls significant already
-exceeds two-fold, whereas half of what Analysis A retains does not.
+exceeds two-fold, whereas half of what the filtered analysis retains does not.
 
 The surviving hits are substantial in size (median |log2FC| 1.5–1.7, i.e.
 ~3-fold), consistent with report 03's finding that this design can only resolve
@@ -264,7 +264,7 @@ cd analysis && ./run.sh
 ```
 
 Stage 4b alone: `python 04b_contrast_filtering.py config.yaml`. Without
-`PROTEOFLUX_PY` the stage still runs and produces Analysis A, reporting that
-Analysis B was skipped. `results/filtering/refit/refit_meta.json` records the
+`PROTEOFLUX_PY` the stage still runs and produces the filtered analysis, reporting that
+the refit was skipped. `results/filtering/refit/refit_meta.json` records the
 package versions, the residual df of every fit and the control agreement, so a
 later run can be checked against this one.
