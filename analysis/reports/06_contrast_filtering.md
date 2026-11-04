@@ -139,6 +139,53 @@ because the pairwise prior differs. Third, **B vs WT drops to zero** once the
 biological exclusions are also applied, so the 14 hits are not robust to that
 choice and should be treated as provisional.
 
+### Why Analysis A and Analysis B disagree so sharply
+
+The gap is not filtering. Holding the protein set fixed at the 2813 proteins
+that pass the A vs WT filter, and changing only the model:
+
+| fit | residual df | prior df | prior variance | q < 0.05 | and \|log2FC\| >= 1 |
+|---|---|---|---|---|---|
+| published p-values, BH on 2813 (**S5**) | 12 | 2.05 | 0.1008 | **415** | 215 |
+| refit, same 15 runs, 3-condition prior | 12 | 6.14 | 0.1551 | **47** | 41 |
+| refit, 10 runs, pairwise prior (**S6**) | 8 | 6.71 | 0.2051 | **15** | 15 |
+
+Every row tests the same 2813 proteins. The step from 415 to 47 changes nothing
+but the matrix the p-values were computed on, and it removes seven eighths of
+the hits; the pairwise design then accounts for 47 to 15.
+
+The mechanism is the empirical-Bayes prior, and the diagnostic is `df_prior`.
+In the published fit it is **2.05** with a prior variance of 0.10 — limma has
+concluded that protein variances are small and heterogeneous, so it moderates
+weakly and lets small observed variances stand. That conclusion is drawn from a
+matrix in which hundreds of features have *zero* within-condition variance,
+because `lc_conmed` fills a condition observed once with that single value
+repeated (report 05: 535 such blocks). Those features drag the fitted prior
+down, and every ordinary protein is then tested against a variance floor that
+is too low.
+
+Requiring 3 observed values per condition deletes exactly those features. The
+prior df triples and the prior variance doubles, moderation strengthens, and the
+t-statistics shrink. So **S5 inherits the inflation**: it reports which published
+hits happen to pass a coverage requirement, while carrying p-values computed
+with a contaminated prior. S6 reports what a model fitted to the filtered data
+concludes. S5 is a provenance statement about the old result; only S6 is an
+analysis of the filtered data, and the two should never be quoted side by side
+as if they were competing estimates.
+
+This also explains A vs B rising from 641 to 1076 under the pairwise refit: WT
+is the condition with the fewest sparsely observed proteins, so dropping it
+leaves a prior estimated from the two noisier conditions.
+
+### Effect-size threshold
+
+Significance now requires q < 0.05 **and** |log2 fold change| >= 1; the q-only
+count is kept in every table because the published ProteoFlux list is q-only.
+The threshold matters where the hits are weak and barely at all where they are
+not: A vs WT S5 falls 415 -> 215, while S6 stays 15 -> 15 and A vs WT combined
+stays 11 -> 11. In other words every protein the refit calls significant already
+exceeds two-fold, whereas half of what Analysis A retains does not.
+
 The surviving hits are substantial in size (median |log2FC| 1.5–1.7, i.e.
 ~3-fold), consistent with report 03's finding that this design can only resolve
 large effects.

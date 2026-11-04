@@ -22,6 +22,12 @@ contrasts: [A_vs_WT, B_vs_WT, A_vs_B]
 # the file. These are NEVER recomputed - see README.md.
 qvalue_threshold: 0.05
 
+# Effect-size threshold. A protein counts as differentially abundant when it
+# passes BOTH q < qvalue_threshold and |log2 fold change| >= this value. The
+# q-only counts are kept alongside in every table, because the published
+# ProteoFlux hit list is q-only and the two must stay comparable.
+log2fc_threshold: 1.0
+
 # Evidence tiers used to flag volcano points. "min_observed" is the smaller of
 # the two per-condition counts of non-missing RAW intensities in a contrast.
 # Note: the workbook column Observed_<A_vs_B> is the MAXIMUM of the two, which

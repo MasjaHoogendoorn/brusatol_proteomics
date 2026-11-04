@@ -70,6 +70,7 @@ def main(argv: list[str]) -> int:
     conds, contrasts = cfg["conditions"], cfg["contrasts"]
     ids = pd.Index(a.var_names.astype(str), name="protein_id")
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     kmin = int(cfg["filtering"]["min_observed_per_condition"])
     obs = pfx.observed_counts(a, conds)
 
@@ -132,6 +133,7 @@ def main(argv: list[str]) -> int:
     for cn in contrasts:
         sub = ev[ev.contrast == cn].set_index("feature").loc[ids]
         p = sub.pvalue.to_numpy()
+        big = np.abs(sub.log2fc.to_numpy()) >= fcthr
         for s in STRATEGIES:
             keep = sets[cn][s]
             q = np.full(a.n_vars, np.nan)
@@ -140,6 +142,7 @@ def main(argv: list[str]) -> int:
                 "contrast": cn, "strategy": s, "testing_universe": int(keep.sum()),
                 "significant_original_q": int((sub.significant.to_numpy() & keep).sum()),
                 "significant_recomputed_bh": int(np.nansum(q < thr)),
+                "significant_q_and_fc": int(np.nansum((q < thr) & big)),
                 "lost_by_removal": int((sub.significant.to_numpy() & ~keep).sum()),
                 "gained_by_smaller_universe": int(np.nansum(
                     (q < thr) & ~sub.significant.to_numpy())),
@@ -148,6 +151,7 @@ def main(argv: list[str]) -> int:
                 "protein_id": ids, "contrast": cn, "strategy": s, "retained": keep,
                 "log2fc": sub.log2fc.to_numpy(), "pvalue": p,
                 "q_original": sub.qvalue.to_numpy(), "q_recomputed": q,
+                "passes_fc_threshold": big,
             }))
     analysis_a = pd.DataFrame(a_rows)
     analysis_a.to_csv(out / "analysis_a_by_strategy.csv", index=False)
@@ -189,10 +193,14 @@ def main(argv: list[str]) -> int:
     refit = pd.read_csv(refit_path) if refit_path.exists() else None
     analysis_b = None
     if refit is not None:
-        analysis_b = (refit.assign(significant=lambda d: d.q_refit < thr)
+        analysis_b = (refit.assign(
+                          significant=lambda d: d.q_refit < thr,
+                          significant_fc=lambda d: (d.q_refit < thr)
+                          & (d.log2fc_refit.abs() >= fcthr))
                       .groupby(["contrast", "strategy"])
                       .agg(tested=("protein_id", "size"),
-                           significant_refit=("significant", "sum"))
+                           significant_refit=("significant", "sum"),
+                           significant_refit_q_and_fc=("significant_fc", "sum"))
                       .reset_index())
         analysis_b.to_csv(out / "analysis_b_by_strategy.csv", index=False)
 
@@ -213,7 +221,7 @@ def main(argv: list[str]) -> int:
         master.to_excel(xw, sheet_name="Integrated results", index=False)
 
     report(cfg, a, out, comparison, analysis_a, analysis_b, rescued, norm, recon,
-           meta, kmin, thr)
+           meta, kmin, thr, fcthr)
     print(f"wrote {out/'CONTRAST_FILTERING.xlsx'} and 7 tables")
     return 0
 
@@ -286,6 +294,8 @@ def build_master(a, cfg, ids, obs, conds, contrasts, sets, global_sets, excluded
         m[f"log2fc_{cn}"] = sub.log2fc.to_numpy()
         m[f"q_original_{cn}"] = sub.qvalue.to_numpy()
         m[f"significant_original_{cn}"] = sub.significant.to_numpy()
+        m[f"passes_fc_threshold_{cn}"] = np.abs(sub.log2fc.to_numpy()) >= float(
+            cfg.get("log2fc_threshold", 1.0))
     if refit is not None:
         for cn in contrasts:
             for s in ("coverage", "combined"):
@@ -300,7 +310,7 @@ def build_master(a, cfg, ids, obs, conds, contrasts, sets, global_sets, excluded
 
 
 def report(cfg, a, out, comparison, analysis_a, analysis_b, rescued, norm, recon,
-           meta, kmin, thr):
+           meta, kmin, thr, fcthr):
     L = []
     w = L.append
     prov = pfx.provenance(cfg, a)
@@ -315,7 +325,9 @@ def report(cfg, a, out, comparison, analysis_a, analysis_b, rescued, norm, recon
 
     w("\n\n## 2 Analysis A - filtering the shipped ProteoFlux results\n")
     w("Fold changes, p-values and the model are ProteoFlux's own. Only BH is "
-      "re-applied, inside each strategy's testing universe.\n")
+      "re-applied, inside each strategy's testing universe. "
+      f"`significant_q_and_fc` additionally requires |log2 fold change| >= {fcthr:g}; "
+      "the q-only column is kept because the published hit list is q-only.\n")
     w(analysis_a.to_markdown(index=False))
 
     if analysis_b is not None:

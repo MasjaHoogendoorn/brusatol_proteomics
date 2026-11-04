@@ -1042,6 +1042,7 @@ def _volcano_grid(cfg, long, *, q_col, show_removed, col_labels, footer,
     """
     red = cfg["figures"]["annotation_red"]
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     contrasts = cfg["contrasts"]
     fig, axes = plt.subplots(len(contrasts), len(strategies),
                              figsize=(fw(cfg), 150 * MM))
@@ -1070,10 +1071,14 @@ def _volcano_grid(cfg, long, *, q_col, show_removed, col_labels, footer,
             ax.plot(t.log2fc.to_numpy()[keep], yy[keep], ls="none", marker="o", ms=1.8,
                     mfc="black", mec="none", alpha=0.75, zorder=3, rasterized=True)
             ax.axhline(-np.log10(thr), color=red, lw=0.6, ls=(0, (3, 2)), zorder=2)
+            for v in (-fcthr, fcthr):
+                ax.axvline(v, color=red, lw=0.6, ls=(0, (1.5, 2)), zorder=2)
             ax.set_xlim(-xlim, xlim)
             ax.set_ylim(-0.6, ymax)
+            fc = t.log2fc.to_numpy(dtype=float)
+            nhit = int(np.nansum((q < thr) & (np.abs(fc) >= fcthr)))
             bb = dict(facecolor="white", edgecolor="none", pad=0.8, alpha=0.85)
-            ax.text(0.03, 0.975, f"{int(np.nansum(q < thr))}", transform=ax.transAxes,
+            ax.text(0.03, 0.975, f"{nhit}", transform=ax.transAxes,
                     va="top", fontsize=6.5, fontweight="bold", bbox=bb, zorder=5)
             ax.text(0.03, 0.885, f"of {int(keep.sum())}", transform=ax.transAxes,
                     va="top", fontsize=5.6, color="#5A5A5A", bbox=bb, zorder=5)
@@ -1104,7 +1109,8 @@ def s5_filtered_volcano_grid(cfg, out, man, long):
         footer="Analysis A - ProteoFlux's own model. Fold changes and p-values are "
                "unchanged; only BH is re-applied within each testing universe.\n"
                "Black: retained.   Grey: removed by the filter, at their original "
-               "coordinates.   Bold: proteins at q < 0.05, of the number tested.")
+               "coordinates.   Bold: proteins at q < 0.05 and |log2FC| \u2265 1, of the "
+               "number tested.")
     save(fig, out, "S5_filtered_volcano_grid", cfg,
          "**Contrast-specific filtering applied to the shipped ProteoFlux results "
          "(Analysis A).** Rows are contrasts, columns filtering strategies. A protein "
@@ -1112,7 +1118,7 @@ def s5_filtered_volcano_grid(cfg, out, man, long):
          "each of that contrast's two conditions; the third condition is not "
          "consulted. Black points are retained proteins with Benjamini-Hochberg "
          "re-applied to their original p-values within that strategy's testing "
-         "universe. Grey points were removed by the filter and are drawn at their "
+         "universe; the bold count is those of them that also reach |log2 fold change| $\\geq$ 1, the two dotted verticals. Grey points were removed by the filter and are drawn at their "
          "original coordinates. The model, the fold changes and the p-values are "
          "ProteoFlux's own and are **not** recomputed, so this panel shows which "
          "published results meet the new coverage requirement, not what a filtered "
@@ -1128,14 +1134,14 @@ def s6_refit_volcano_grid(cfg, out, man, refit):
                "were redone on each contrast's own two conditions (10 runs, residual "
                "df 8)\nusing ProteoFlux v1.10.4's own code. All four columns are "
                "refits, so they differ only in the protein set.   Bold: proteins at "
-               "q < 0.05, of the number tested.")
+               "q < 0.05 and |log2FC| \u2265 1, of the number tested.")
     save(fig, out, "S6_refit_volcano_grid", cfg,
          "**Differential abundance refitted after contrast-specific filtering "
          "(Analysis B).** For every panel the pipeline was rerun from log2 "
          "intensities: median equalisation, `lc_conmed` imputation and the limma "
          "eBayes fit, restricted to the contrast's two conditions and to the protein "
          "set named by the column. The implementation is ProteoFlux v1.10.4's own "
-         "code; refitting the shipped configuration unchanged reproduces its "
+         "code; the bold count requires q < 0.05 and |log2 fold change| $\\geq$ 1, the two dotted verticals. Refitting the shipped configuration unchanged reproduces its "
          "statistics to within float32 storage precision, so differences here are "
          "caused by the filtering and by the pairwise design, not by the "
          "reimplementation. The `Original` column applies no protein filter and is "

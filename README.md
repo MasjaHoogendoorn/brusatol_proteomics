@@ -47,7 +47,7 @@ PRODA_LOO=1 ./run.sh            # tests, then every stage (~20 min, mostly proDA
 On SciCore: `sbatch analysis/submit_hpc.sbatch`. Point it at a different dataset by
 editing `analysis/config.yaml`, or pass another config: `./run.sh my_config.yaml`.
 
-Tests alone: `python -m pytest tests -q` (101 checks on data alignment, scientific
+Tests alone: `python -m pytest tests -q` (104 checks on data alignment, scientific
 calculations, filter matching, normalisation offsets, plotting categories and the PRONE
 export).
 

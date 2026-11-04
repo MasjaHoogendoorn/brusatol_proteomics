@@ -232,3 +232,47 @@ def test_refit_control_reproduces_the_shipped_statistics(cfg):
     assert c["q_ebayes"] < 1e-3, c["q_ebayes"]
     assert c["significant_refit"] == c["significant_shipped"]
     assert c["df_residual"] == 12
+
+
+# --------------------------------------------------------------------------- #
+# effect-size threshold
+# --------------------------------------------------------------------------- #
+def test_combined_criterion_is_a_subset_of_the_q_criterion(cfg, cdir):
+    a = pd.read_csv(_need(cdir / "analysis_a_by_strategy.csv"))
+    assert (a.significant_q_and_fc <= a.significant_recomputed_bh).all()
+    f = cdir / "analysis_b_by_strategy.csv"
+    if f.exists():
+        b = pd.read_csv(f)
+        assert (b.significant_refit_q_and_fc <= b.significant_refit).all()
+
+
+def test_analysis_a_combined_count_matches_a_fresh_computation(cfg, adata, sets, cdir):
+    t = pd.read_csv(_need(cdir / "analysis_a_per_protein.csv.gz"),
+                    dtype={"protein_id": str})
+    a = pd.read_csv(cdir / "analysis_a_by_strategy.csv")
+    thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg["log2fc_threshold"])
+    for cn in cfg["contrasts"]:
+        for s in STRATEGIES:
+            r = t[(t.contrast == cn) & (t.strategy == s)]
+            want = int(((r.q_recomputed < thr) & (r.log2fc.abs() >= fcthr)).sum())
+            got = int(a[(a.contrast == cn)
+                        & (a.strategy == s)].significant_q_and_fc.iloc[0])
+            assert got == want, f"{cn}/{s}: table {got}, recomputed {want}"
+            assert (r.passes_fc_threshold.to_numpy()
+                    == (r.log2fc.abs() >= fcthr).to_numpy()).all()
+
+
+def test_refit_combined_count_matches_a_fresh_computation(cfg):
+    f = cfg["output_dir"] / "filtering" / "refit" / "refit_long.csv.gz"
+    b = cfg["output_dir"] / "filtering" / "contrast" / "analysis_b_by_strategy.csv"
+    if not (f.exists() and b.exists()):
+        pytest.skip("refit not built")
+    t = pd.read_csv(f, dtype={"protein_id": str})
+    tab = pd.read_csv(b)
+    thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg["log2fc_threshold"])
+    for _, row in tab.iterrows():
+        r = t[(t.contrast == row.contrast) & (t.strategy == row.strategy)]
+        want = int(((r.q_refit < thr) & (r.log2fc_refit.abs() >= fcthr)).sum())
+        assert int(row.significant_refit_q_and_fc) == want
