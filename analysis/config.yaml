@@ -131,5 +131,7 @@ figures:
   # Neutral ink for non-condition categories (e.g. "between conditions" pairs).
   # Not a data hue: it carries no condition or coverage meaning.
   neutral: "#767676"
+  # accent for a non-condition category; deliberately not a condition hue
+  accent: "#009E73"
   # Annotation only: thresholds, guide lines, callouts. Never a data series.
   annotation_red: "#B02418"

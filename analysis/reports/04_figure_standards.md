@@ -178,3 +178,117 @@ All checks run by `test_figures_publication.py` (19 tests) and the verification 
 - figR2 does not present normalisation as an improvement, only as a transformation.
 - figR4 presents ProteoFlux's statistics as ProteoFlux's, and shows coverage alongside
   them rather than implying significance means reliable measurement.
+
+---
+
+# Redesign of the filtering figures
+
+The three filtering figures were rebuilt rather than restyled. What follows is
+the reasoning, so the next person can disagree with it on the merits.
+
+## What was wrong
+
+**Five figures made three points.** F1 (normalisation), F2 (missingness), F3
+(global-filter volcano grid), F4 (contrast-filter volcano grid), F5 (refit
+volcano grid). F3 was wholly superseded by F4 once filtering became
+contrast-specific, and three 3x4 grids of twelve volcanoes each is 36 panels
+carrying what is essentially one number per panel.
+
+**The figures explained their methods instead of stating their findings.** Every
+panel carried a grey provenance strip, and F3's two-line footer was longer than
+its axis labels. None of them said what the reader was supposed to conclude.
+Titles were nouns: "Effect of protein filtering on the normalisation
+correction".
+
+**Two of them were the wrong plot.** F1's panel B (condition means) restated
+panel A at lower resolution. F2 plotted abundance as a function of detection
+count, which inverts the causal direction a reader has in mind - detection is
+the outcome, abundance the predictor - and then spent a third of its area on a
+table of counts.
+
+**One was scientifically risky.** The volcano grids drew removed proteins in
+grey at their original coordinates alongside retained proteins at recomputed
+q-values. Two different q-value definitions in one coordinate system invites the
+reading that a removed protein *lost* significance, which is not what happened
+to it.
+
+**F1 showed the global filter after the analysis had moved to the
+contrast-specific one.** Not wrong, but silently out of date.
+
+## What replaced them
+
+| | Question | Headline |
+|---|---|---|
+| F1 | Does the protein set move the measurement scale? | Coverage filtering moves the normalisation reference by condition; biological exclusions leave it unchanged |
+| F2 | What are the missing values? | Detection probability rises with abundance, and condition A detects least at matched abundance |
+| F3 | What do these choices do to the result? | Filtering and refitting, not the multiple-testing correction, remove almost all of the reported differences |
+
+The order is deliberate: a reader cannot judge F3's hit counts without knowing
+that the filter also moved the scale (F1) and what the missing values are (F2).
+
+**F1** is now a paired dot plot: one row per MS run, a filled circle for the
+coverage filter coloured by condition and an open triangle for the biological
+exclusions, joined by a grey segment. The finding is visible in one glance -
+every triangle sits on zero, the circles fan out by condition. The redundant
+condition-mean panel was replaced with the question the project now asks: how
+much does the *contrast-specific* filter shift each contrast's fold change
+(+0.33, +0.01, +0.36). Panel titles name which filter each panel uses, so the
+global and contrast-specific analyses are labelled rather than mixed.
+
+**F2** panel A was inverted into a dose-response: detection rate against
+abundance measured in the other two conditions, in deciles. Equal-sized bins
+remove the need for a count table - the denominator is one number in the corner.
+The A curve lying below WT and B across the range is the finding, and it is now
+the first thing visible. Panel B keeps the exception that the headline does not
+cover: the 32 proteins absent from one condition yet seen in all five runs of
+both others, drawn over the abundance distribution with the tertile boundaries,
+showing that none of them is high-abundance.
+
+**F3** replaces twelve volcanoes with three panels that each answer a different
+question: how many hits survive each analytical step (A, log axis, two visually
+separate tracks for the two models), how many proteins each contrast is allowed
+to test and how many the contrast-specific rule rescues (B), and how much the
+estimates themselves move (C). The full grids moved to supplementary S5 and S6,
+one per model, so the evidence is still there for anyone who wants it.
+
+## Scientific-integrity rules the redesign follows
+
+- **One model per coordinate system.** F3 panel A keeps the ProteoFlux track
+  (circles) and the refit track (squares) on separate connecting lines and never
+  joins them, because the step between them is not a filtering effect. S5 and S6
+  are separate figures for the same reason.
+- **Removal, re-correction and refitting are distinguished.** F3 panel B counts
+  proteins, panel A counts hits, panel C measures estimate change. The caption
+  names all three as distinct events.
+- **No axis truncation and no hidden points.** Volcano rows share limits taken
+  from the widest strategy in that row, so a filtered panel cannot look narrower
+  than it is.
+- **Headlines are tested.** `tests/test_figures.py` re-derives each headline's
+  claim from the analysis tables and fails if it stops being true. A declarative
+  title is a claim, and a claim in this project has to be checkable.
+- **Non-detection is never called absence.** F2's caption says low abundance
+  elsewhere makes a detection-limit explanation plausible and does not establish
+  one.
+
+## Colour
+
+Condition hue is unchanged in meaning and now reads WT `#2B2B2B`, A `#0072B2`,
+B `#E69F00`; WT moved from pure black to charcoal because at 1.8 pt marker size
+pure black dominates the chromatic hues. `#2B2B2B` is the only substitution the
+palette contract permits, and `check_palette()` was extended to say so rather
+than to ignore it. Filtering strategies are never given a condition hue: they
+are distinguished by marker shape and fill. The one new accent, `#009E73`, marks
+the rescued-protein category and the refit track; it is Okabe-Ito and is not a
+condition colour.
+
+## What remains unsatisfactory
+
+- F3 panel C shows an almost-degenerate distribution for B vs WT (median +0.01,
+  interquartile range narrower than the marker). It is honest but visually
+  uninformative; a reader may mistake the absence of a box for missing data.
+- F2 panel B's vertical placement of the 32 points is arbitrary jitter and has
+  no quantitative meaning. The alternative - a rug or a strip plot on the axis -
+  was harder to see against the histogram.
+- The filtering set now carries declarative headlines while the main M1-M6 set
+  still uses noun titles. That is inconsistent, and the main set should be
+  brought in line next.

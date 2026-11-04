@@ -58,39 +58,46 @@ def main(argv: list[str]) -> int:
     F.s3_normalisation(a, cfg, supp_dir, supp_man, pfx, offs, ncomp)
     F.s4_significance_vs_evidence(a, cfg, supp_dir, supp_man, pfx)
 
-    # stage 4 outputs; skipped cleanly if filtering has not been run
+    # stage 4 / 4b outputs; each block is skipped cleanly if its stage has not run
     fdir = base / "filtering"
-    if (fdir / "normalisation_offsets.csv").exists():
-        print("filtering figures ->", filt_dir)
-        F.f1_filtering_normalisation(
-            cfg, filt_dir, filt_man,
-            pd.read_csv(fdir / "normalisation_offsets.csv", dtype={"sample": str}))
-        F.f2_missingness_abundance(
-            cfg, filt_dir, filt_man,
-            pd.read_csv(fdir / "missingness_by_abundance_band.csv"),
-            pd.read_csv(fdir / "asymmetric_detection.csv", dtype={"protein_id": str}))
-        F.f3_filtering_volcano(
-            cfg, filt_dir, filt_man,
-            pd.read_csv(fdir / "differential_by_strategy_per_protein.csv.gz",
-                        dtype={"protein_id": str}))
-    else:
-        print("filtering tables absent; skipping F1-F3 (run 04_filtering.py)")
-
-    # stage 4b outputs
     cdir = fdir / "contrast"
-    if (cdir / "analysis_a_per_protein.csv.gz").exists():
-        F.f4_contrast_volcano(
+    rdir = fdir / "refit"
+    if (fdir / "normalisation_offsets.csv").exists() and (rdir / "refit_offsets.csv").exists():
+        print("filtering figures ->", filt_dir)
+        F.f1_normalisation(
             cfg, filt_dir, filt_man,
+            pd.read_csv(fdir / "normalisation_offsets.csv", dtype={"sample": str}),
+            pd.read_csv(rdir / "refit_offsets.csv", dtype={"sample": str}), pfx)
+    else:
+        print("offset tables absent; skipping F1 (run 04_filtering.py and 04b)")
+
+    if (fdir / "missingness_vs_abundance.csv.gz").exists():
+        F.f2_missingness(
+            cfg, filt_dir, filt_man,
+            pd.read_csv(fdir / "missingness_vs_abundance.csv.gz",
+                        dtype={"protein_id": str}),
+            pd.read_csv(fdir / "asymmetric_detection.csv", dtype={"protein_id": str}),
+            None, pfx)
+    else:
+        print("missingness table absent; skipping F2 (run 04_filtering.py)")
+
+    if (cdir / "analysis_a_by_strategy.csv").exists() and (rdir / "refit_long.csv.gz").exists():
+        refit = pd.read_csv(rdir / "refit_long.csv.gz", dtype={"protein_id": str})
+        F.f3_differential(
+            cfg, filt_dir, filt_man,
+            pd.read_csv(cdir / "analysis_a_by_strategy.csv"),
+            pd.read_csv(cdir / "analysis_b_by_strategy.csv"),
+            pd.read_csv(cdir / "global_vs_contrast_filter.csv"),
+            refit, None, cfg["qvalue_threshold"], pfx)
+        # the exhaustive grids are evidence for F3, not arguments of their own
+        F.s5_filtered_volcano_grid(
+            cfg, supp_dir, supp_man,
             pd.read_csv(cdir / "analysis_a_per_protein.csv.gz",
                         dtype={"protein_id": str}))
+        F.s6_refit_volcano_grid(cfg, supp_dir, supp_man, refit)
     else:
-        print("contrast tables absent; skipping F4 (run 04b_contrast_filtering.py)")
-    rpath = fdir / "refit" / "refit_long.csv.gz"
-    if rpath.exists():
-        F.f5_refit_volcano(cfg, filt_dir, filt_man,
-                           pd.read_csv(rpath, dtype={"protein_id": str}))
-    else:
-        print("refit tables absent; skipping F5 (needs the ProteoFlux environment)")
+        print("contrast tables absent; skipping F3/S5/S6 (run 04b_contrast_filtering.py)")
+
 
     f = cfg["figures"]
     L = ["# Figures\n",
@@ -111,7 +118,7 @@ def main(argv: list[str]) -> int:
          f"Continuous maps use a single-hue ramp anchored on `#009E73`. `{f['neutral']}` is "
          f"neutral ink for non-condition categories. `{f['annotation_red']}` is reserved for "
          "thresholds and guide lines and is never a data series. Every data colour is "
-         "Okabe-Ito; `pfxfig.check_palette()` enforces this and `04_figures.py` refuses to "
+         "Okabe-Ito; `pfxfig.check_palette()` enforces this and `05_figures.py` refuses to "
          "run if it fails.\n",
          "## Main figures\n",
          "The scientific story, in order.\n",
@@ -126,8 +133,12 @@ def main(argv: list[str]) -> int:
         L.append(f"| `{name}` | {cap} |")
     if filt_man:
         L += ["", "## Filtering figures\n",
-              "How protein filtering changes normalisation, what missingness tracks, and "
-              "what happens to the differential results.\n",
+              "Three figures in the order a reader needs them: what the choice of protein "
+              "set does to the measurement scale (F1), what the missing values are (F2), "
+              "and what both do to the reported result (F3). Each carries a declarative "
+              "headline; `tests/test_figures.py` checks each headline against the tables "
+              "it is drawn from. The exhaustive 3x4 volcano grids are supplementary "
+              "(`S5`, `S6`): they are the evidence behind F3, not separate arguments.\n",
               "| Figure | Caption |", "|---|---|"]
         for name, cap in filt_man:
             L.append(f"| `{name}` | {cap} |")

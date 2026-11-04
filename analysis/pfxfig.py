@@ -17,7 +17,7 @@ Colour contract
 ---------------
 Every data colour is Okabe-Ito (Wong 2011, Nature Methods 8:441).
 
-  hue                condition, everywhere   WT black, A #0072B2, B #E69F00
+  hue                condition, everywhere   WT #2B2B2B, A #0072B2, B #E69F00
   fill on one accent observation coverage    both >=3/5 black filled,
                                              weaker 1-2/5 #CC79A7 open,
                                              one 0/5 #CC79A7 filled diamond
@@ -46,6 +46,11 @@ from matplotlib.ticker import AutoMinorLocator, MaxNLocator
 MM = 1.0 / 25.4
 OKABE_ITO = {"#000000", "#E69F00", "#56B4E9", "#009E73",
              "#F0E442", "#0072B2", "#D55E00", "#CC79A7"}
+# Okabe-Ito's first entry is "black". #2B2B2B is that entry printed as charcoal:
+# it carries the same meaning and is easier on the eye at 1.8 pt marker size,
+# while staying far from every chromatic hue in the set. It is the only
+# substitution the contract allows.
+NEUTRAL_INK = {"#2B2B2B"}
 COV_ORDER = ["both_ge3", "weaker_12", "one_zero"]
 PROV_SIZE = 5.4
 
@@ -265,14 +270,15 @@ def check_palette(cfg, grey_gap=0.08, deutan_min=8.0, contrast_min=2.0):
     f = cfg["figures"]
     bad = []
     data = set(f["condition_colors"].values()) | set(f["coverage_colors"].values())
-    stray = {c for c in data if c.upper() not in OKABE_ITO}
+    stray = {c for c in data if c.upper() not in (OKABE_ITO | NEUTRAL_INK)}
     if stray:
         bad.append(f"not Okabe-Ito: {sorted(stray)}")
     enc = [(f["coverage_colors"][k], f["coverage_filled"][k],
             f["coverage_markers"][k]) for k in COV_ORDER]
     if len(set(enc)) != len(enc):
         bad.append("two coverage classes share an encoding")
-    cond = {v.upper() for v in f["condition_colors"].values()} - {"#000000"}
+    cond = ({v.upper() for v in f["condition_colors"].values()}
+            - {"#000000"} - NEUTRAL_INK)
     if {v.upper() for v in f["coverage_colors"].values()} & cond:
         bad.append("coverage reuses a chromatic condition hue")
     cov = sorted({f["coverage_colors"][k] for k in COV_ORDER})
@@ -282,7 +288,7 @@ def check_palette(cfg, grey_gap=0.08, deutan_min=8.0, contrast_min=2.0):
         if delta_e(a, b, deutan=True) < deutan_min:
             bad.append(f"{a}/{b} deuteranopia dE {delta_e(a,b,True):.1f}")
     for c in list(cov) + list(f["condition_colors"].values()):
-        if contrast(c, "#ffffff") < contrast_min and c != "#000000":
+        if contrast(c, "#ffffff") < contrast_min and c not in ({"#000000"} | NEUTRAL_INK):
             bad.append(f"{c} contrast {contrast(c,'#ffffff'):.2f}:1 against white")
     cm = mpl.colors.LinearSegmentedColormap.from_list("t", f["sequential_stops"])
     lum = [rel_lum(mpl.colors.to_hex(cm(x))) for x in np.linspace(0, 1, 16)]
@@ -1007,220 +1013,14 @@ def s4_significance_vs_evidence(a, cfg, out, man, pfx):
 # --------------------------------------------------------------------------- #
 # FILTERING FIGURES (stage 4 feeds these)
 # --------------------------------------------------------------------------- #
+def headline(fig, text, y=0.985):
+    """The one sentence the figure is making. Declarative, derived from the
+    numbers being plotted, never a causal claim the data cannot carry."""
+    fig.text(0.013, y, text, fontsize=8.5, fontweight="bold", va="top", ha="left")
+
+
 STRATEGY_LABEL = {"original": "Original", "coverage": "Coverage $\\geq$3/5",
                   "biology": "Biological exclusions", "combined": "Combined"}
-
-
-def f1_filtering_normalisation(cfg, out, man, offsets):
-    """Q: does filtering change the normalisation correction, and where?"""
-    cc = cfg["figures"]["condition_colors"]
-    conds = cfg["conditions"]
-    strat = ["coverage", "biology", "combined"]
-    order = [i for c in conds for i in offsets.index[offsets.condition == c]]
-    x = np.arange(len(order))
-
-    fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 62 * MM), width_ratios=[2.5, 1])
-
-    ax = axes[0]
-    for k, (s, mk) in enumerate(zip(strat, ["o", "^", "s"])):
-        ax.plot(x, offsets[f"delta_{s}"].to_numpy()[order], ls="none", marker=mk,
-                ms=3.4, mfc="none" if s == "biology" else "black",
-                mec="black" if s != "coverage" else "black",
-                mew=0.6, alpha=0.9 if s == "coverage" else 0.8)
-    ax.axhline(0, color=cfg["figures"]["annotation_red"], lw=0.6, ls=(0, (3, 2)))
-    ax.set_xticks(x)
-    ax.set_xticklabels([str(offsets.loc[i, "sample"]) for i in order],
-                       rotation=90, fontsize=6)
-    ax.set_xlim(-0.8, len(order) - 0.2)
-    ax.set_xlabel("MS run")
-    ax.set_ylabel("Change in normalisation\noffset [log2]")
-    minor_y(ax)
-    start = 0
-    for k in range(1, len(order) + 1):
-        if k == len(order) or offsets.loc[order[k], "condition"] != offsets.loc[order[start], "condition"]:
-            c = offsets.loc[order[start], "condition"]
-            ax.text((start + k - 1) / 2, 1.02, c, transform=ax.get_xaxis_transform(),
-                    ha="center", va="bottom", fontsize=7, color=cc[c])
-            start = k
-    for s, mk, lab, fy in zip(strat, ["o", "^", "s"],
-                              ["coverage", "biological exclusions", "combined"],
-                              [0.30, 0.21, 0.12]):
-        ax.plot(0.03, fy, marker=mk, ms=3.4, transform=ax.transAxes,
-                mfc="none" if s == "biology" else "black", mec="black", mew=0.6,
-                clip_on=False)
-        ax.text(0.07, fy, lab, transform=ax.transAxes, fontsize=6, va="center")
-    prov(ax, "offsets re-estimated per strategy, centred\nobserved cells only, never imputed",
-         y=-0.52)
-    panel(ax, "A", (-0.14, 1.16))
-
-    ax = axes[1]
-    byc = offsets.groupby("condition")[[f"delta_{s}" for s in strat]].mean().reindex(conds)
-    xs = np.arange(len(conds))
-    for k, (s, mk) in enumerate(zip(strat, ["o", "^", "s"])):
-        ax.plot(xs, byc[f"delta_{s}"].to_numpy(), ls="none", marker=mk, ms=5,
-                mfc="none" if s == "biology" else "black", mec="black", mew=0.7)
-    ax.axhline(0, color=cfg["figures"]["annotation_red"], lw=0.6, ls=(0, (3, 2)))
-    ax.set_xticks(xs)
-    ax.set_xticklabels(conds, fontsize=7)
-    for lab, i in zip(conds, xs):
-        ax.get_xticklabels()[i].set_color(cc[lab])
-    ax.set_xlim(-0.5, len(conds) - 0.5)
-    ax.set_xlabel("Condition")
-    ax.set_ylabel("Mean change [log2]")
-    minor_y(ax)
-    prov(ax, "mean over the 5 runs of each condition", y=-0.52)
-    panel(ax, "B", (-0.38, 1.16))
-
-    fig.subplots_adjust(left=0.085, right=0.985, top=0.88, bottom=0.36, wspace=0.40)
-    save(fig, out, "F1_filtering_normalisation", cfg,
-         "**Effect of protein filtering on the normalisation correction.** Each strategy's "
-         "median-equalisation offsets were re-estimated on its own protein subset from "
-         "observed values, centred so the arbitrary reference level cancels, and are shown "
-         "as the change from the original. (A) per run. (B) the mean change within each "
-         "condition. The biological exclusions barely move the correction; the "
-         "coverage filter moves it substantially and in opposite directions for A versus WT "
-         "and B, because it removes the low-abundance tail that each run's own median sits "
-         "on, and removes more of it from the runs that detect least.", man)
-
-
-def f2_missingness_abundance(cfg, out, man, drop_tab, asym):
-    """Q: are proteins missing in a condition already low-abundance elsewhere?"""
-    cc = cfg["figures"]["condition_colors"]
-    conds = cfg["conditions"]
-    order = ["0 of 5", "1 of 5", "2 of 5", "3-4 of 5", "5 of 5"]
-
-    fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 62 * MM), width_ratios=[1.35, 1])
-
-    ax = axes[0]
-    counts = {}
-    for c, mk in zip(conds, ["o", "^", "s"]):
-        t = drop_tab[drop_tab.missing_in == c].set_index("observed_in_that_condition")
-        t = t.reindex(order)
-        counts[c] = t.n_proteins.to_numpy()
-        ax.plot(np.arange(len(order)), t.median_reference_log2.to_numpy(),
-                marker=mk, ms=3.4, color=cc[c], lw=0.9)
-        ax.text(len(order) - 0.92, t.median_reference_log2.iloc[-1] + 0.22, c,
-                fontsize=7, color=cc[c], va="center")
-    ax.set_xticks(np.arange(len(order)))
-    ax.set_xticklabels(order, fontsize=6.5)
-    ax.set_xlim(-0.4, len(order) - 0.4)
-    ax.margins(y=0.13)
-    ax.set_ylabel("Median abundance in the\nother two conditions [log2]")
-    minor_y(ax)
-
-    # protein counts as a table below the axis, so no label can collide with a point
-    tr = mtransforms.blended_transform_factory(ax.transData, ax.transAxes)
-    for k, c in enumerate(conds):
-        y = -0.29 - 0.10 * k
-        ax.text(-0.36, y, c, transform=tr, fontsize=6, color=cc[c],
-                ha="left", va="center", clip_on=False)
-        for j, n in enumerate(counts[c]):
-            ax.text(j, y, f"{int(n)}", transform=tr, fontsize=6, color=cc[c],
-                    ha="center", va="center", clip_on=False)
-    ax.text(-0.36, -0.19, "proteins", transform=tr, fontsize=6, color="#5A5A5A",
-            ha="left", va="center", clip_on=False)
-    ax.text(0.5, -0.62, "Observed replicates in that condition", transform=ax.transAxes,
-            ha="center", va="center", fontsize=7)
-
-    prov(ax, "reference excludes the condition being scored,\n"
-             "so it never uses the missing measurements", y=-0.66)
-    panel(ax, "A", (-0.24, 1.16))
-
-    ax = axes[1]
-    bands = ["low", "intermediate", "high"]
-    width = 0.26
-    for k, c in enumerate(conds):
-        t = drop_tab[(drop_tab.missing_in == c)
-                     & (drop_tab.observed_in_that_condition == "0 of 5")].iloc[0]
-        vals = [t.pct_low, t.pct_intermediate, t.pct_high]
-        ax.bar(np.arange(3) + (k - 1) * width, vals, width=width * 0.9,
-               color=cc[c], linewidth=0)
-        ax.text(0.99, 0.97 - 0.10 * k, f"{c}  n={int(t.n_proteins)}",
-                transform=ax.transAxes, ha="right", va="top",
-                fontsize=6, color=cc[c])
-    ax.set_xticks(np.arange(3))
-    ax.set_xticklabels(["low", "intermediate", "high"], fontsize=6.5)
-    ax.set_xlabel("Abundance band elsewhere")
-    ax.set_ylabel("Proteins never detected\nin that condition [%]")
-    zero_based(ax, 105)
-    prov(ax, "bands are tertiles of the reference distribution\n"
-             f"{len(asym)} proteins are 5/5 in both other conditions yet absent here",
-         y=-0.66)
-    panel(ax, "B", (-0.30, 1.16))
-
-    fig.subplots_adjust(left=0.095, right=0.985, top=0.90, bottom=0.42, wspace=0.46)
-    save(fig, out, "F2_missingness_abundance", cfg,
-         "**Missingness against abundance measured elsewhere.** Abundance is the median "
-         "normalised log2 intensity over the other two conditions only, so it never uses "
-         "the measurements that are missing. (A) the fewer replicates a protein is observed "
-         "in, the lower its abundance in the conditions where it *was* measured, for all "
-         "three conditions. (B) of the proteins never detected in a condition, the "
-         "overwhelming majority are low-abundance elsewhere. Missingness here is "
-         "predominantly a detection-limit phenomenon; the small number of exceptions is "
-         "listed in `asymmetric_detection.csv`.", man)
-
-
-def f3_filtering_volcano(cfg, out, man, de_long):
-    """Q: what happens to the differential results under each filter?"""
-    red = cfg["figures"]["annotation_red"]
-    cov = cfg["figures"]["coverage_colors"]
-    thr = float(cfg["qvalue_threshold"])
-    strat = ["original", "coverage", "biology", "combined"]
-    contrasts = cfg["contrasts"]
-
-    fig, axes = plt.subplots(len(contrasts), len(strat),
-                             figsize=(fw(cfg), 150 * MM), sharex="row", sharey="row")
-    for r, cn in enumerate(contrasts):
-        sub0 = de_long[(de_long.contrast == cn) & (de_long.strategy == "original")]
-        xlim = np.ceil(np.nanmax(np.abs(sub0.log2fc.to_numpy())) * 2) / 2
-        ymax = np.ceil(np.nanmax(-np.log10(np.clip(sub0.q_recomputed.to_numpy(),
-                                                   1e-300, None)))) + 0.5
-        for c, s in enumerate(strat):
-            ax = axes[r, c]
-            t = de_long[(de_long.contrast == cn) & (de_long.strategy == s)]
-            keep = t.retained.to_numpy()
-            y = -np.log10(np.clip(t.q_recomputed.to_numpy(), 1e-300, None))
-            # removed proteins, shown faintly at their original coordinates
-            if (~keep).any():
-                y0 = -np.log10(np.clip(t.q_original.to_numpy(), 1e-300, None))
-                ax.plot(t.log2fc.to_numpy()[~keep], y0[~keep], ls="none", marker="o",
-                        ms=1.4, mfc="#D9D9D9", mec="none", alpha=0.8, zorder=1,
-                        rasterized=True)
-            ax.plot(t.log2fc.to_numpy()[keep], y[keep], ls="none", marker="o", ms=1.8,
-                    mfc="black", mec="none", alpha=0.75, zorder=3, rasterized=True)
-            ax.axhline(-np.log10(thr), color=red, lw=0.6, ls=(0, (3, 2)), zorder=2)
-            ax.set_xlim(-xlim, xlim)
-            ax.set_ylim(-0.6, ymax)
-            nsig = int(np.nansum(t.q_recomputed.to_numpy() < thr))
-            ax.text(0.03, 0.97, f"{nsig}", transform=ax.transAxes, va="top",
-                    fontsize=6.5, fontweight="bold")
-            if r == 0:
-                ax.set_title(STRATEGY_LABEL[s], fontsize=7, loc="center", pad=6)
-            if c == 0:
-                ax.set_ylabel(f"{cn.replace('_vs_', ' vs ')}\nq-value [$-$log10]",
-                              fontsize=7)
-            if r == len(contrasts) - 1:
-                ax.set_xlabel("log2 fold change", fontsize=7, labelpad=2)
-            minor_x(ax); minor_y(ax)
-    for ax, letter in zip(axes[:, 0], "ABC"):
-        panel(ax, letter, (-0.46, 1.10))
-    fig.text(0.115, 0.010,
-             "Black: retained, q re-corrected by BH within that strategy's testing universe."
-             "   Grey: removed by the filter, at their original coordinates.\n"
-             "Bold number: proteins passing q < 0.05.   Fold changes are ProteoFlux's own "
-             "and are not recalculated.",
-             fontsize=6.0, color="#5A5A5A", ha="left", va="bottom", linespacing=1.5)
-    fig.subplots_adjust(left=0.115, right=0.985, top=0.95, bottom=0.125,
-                        wspace=0.18, hspace=0.30)
-    save(fig, out, "F3_filtering_volcano", cfg,
-         "**Differential abundance under four filtering strategies.** Rows are contrasts, "
-         "columns strategies; axes are shared within a row. Black points are retained "
-         "proteins with Benjamini-Hochberg re-applied to their **original p-values** within "
-         "that strategy's testing universe - the one part of the pipeline that can be "
-         "redone exactly. Grey points are proteins the filter removed, drawn at their "
-         "original coordinates. Fold changes are ProteoFlux's own throughout and are not "
-         "recalculated; `lc_conmed` imputation and the limma fit were **not** rerun, so "
-         "this is a filtering comparison, not a reanalysis.", man)
 
 
 # --------------------------------------------------------------------------- #
@@ -1296,7 +1096,7 @@ def _volcano_grid(cfg, long, *, q_col, show_removed, col_labels, footer,
     return fig
 
 
-def f4_contrast_volcano(cfg, out, man, long):
+def s5_filtered_volcano_grid(cfg, out, man, long):
     """Q: which published results survive contrast-specific coverage?"""
     fig = _volcano_grid(
         cfg, long, q_col="q_recomputed", show_removed=True,
@@ -1305,7 +1105,7 @@ def f4_contrast_volcano(cfg, out, man, long):
                "unchanged; only BH is re-applied within each testing universe.\n"
                "Black: retained.   Grey: removed by the filter, at their original "
                "coordinates.   Bold: proteins at q < 0.05, of the number tested.")
-    save(fig, out, "F4_contrast_filtering_volcano", cfg,
+    save(fig, out, "S5_filtered_volcano_grid", cfg,
          "**Contrast-specific filtering applied to the shipped ProteoFlux results "
          "(Analysis A).** Rows are contrasts, columns filtering strategies. A protein "
          "is eligible for a contrast when it has at least three observed values in "
@@ -1316,10 +1116,10 @@ def f4_contrast_volcano(cfg, out, man, long):
          "original coordinates. The model, the fold changes and the p-values are "
          "ProteoFlux's own and are **not** recomputed, so this panel shows which "
          "published results meet the new coverage requirement, not what a filtered "
-         "analysis would conclude - for that, see F5.", man)
+         "analysis would conclude - for that, see S6.", man)
 
 
-def f5_refit_volcano(cfg, out, man, refit):
+def s6_refit_volcano_grid(cfg, out, man, refit):
     """Q: what survives when the analysis itself is redone after filtering?"""
     long = refit.rename(columns={"log2fc_refit": "log2fc", "q_refit": "q"})
     fig = _volcano_grid(
@@ -1329,7 +1129,7 @@ def f5_refit_volcano(cfg, out, man, refit):
                "df 8)\nusing ProteoFlux v1.10.4's own code. All four columns are "
                "refits, so they differ only in the protein set.   Bold: proteins at "
                "q < 0.05, of the number tested.")
-    save(fig, out, "F5_refit_volcano", cfg,
+    save(fig, out, "S6_refit_volcano_grid", cfg,
          "**Differential abundance refitted after contrast-specific filtering "
          "(Analysis B).** For every panel the pipeline was rerun from log2 "
          "intensities: median equalisation, `lc_conmed` imputation and the limma "
@@ -1342,3 +1142,370 @@ def f5_refit_volcano(cfg, out, man, refit):
          "therefore the control for the pairwise design: the step from it to "
          "`Contrast-specific` is the filtering effect alone. No panel mixes two "
          "models.", man)
+
+
+# --------------------------------------------------------------------------- #
+# MAIN FILTERING FIGURES                                                       #
+#                                                                              #
+# Three figures, in the order a reader needs them: what filtering does to the  #
+# measurement scale (F1), what the missing values actually are (F2), and what  #
+# both do to the reported result (F3). The exhaustive volcano grids are        #
+# supplementary; they are evidence, not argument.                              #
+# --------------------------------------------------------------------------- #
+def _dotted_zero(ax, cfg, vertical=True):
+    red = cfg["figures"]["annotation_red"]
+    (ax.axvline if vertical else ax.axhline)(0, color=red, lw=0.6, ls=(0, (3, 2)),
+                                             zorder=1)
+
+
+def f1_normalisation(cfg, out, man, offsets, refit_offsets, pfx):
+    """Q: does the choice of protein set move the normalisation reference?
+
+    A: the coverage filter does, by condition; the biological exclusions do not.
+    """
+    cc = cfg["figures"]["condition_colors"]
+    grey = cfg["figures"]["neutral"]
+    conds = cfg["conditions"]
+
+    fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 72 * MM), width_ratios=[1.45, 1])
+
+    # ---- A: per run, global filter -------------------------------------- #
+    ax = axes[0]
+    o = offsets.copy()
+    o["_k"] = [conds.index(c) for c in o.condition]
+    o = o.sort_values(["_k", "sample"]).reset_index(drop=True)
+    y = np.arange(len(o))[::-1]
+    _dotted_zero(ax, cfg)
+    for i, r in o.iterrows():
+        ax.plot([r.delta_biology, r.delta_coverage], [y[i], y[i]], color="#D9D9D9",
+                lw=0.7, zorder=2, solid_capstyle="butt")
+    ax.scatter(o.delta_biology, y, s=11, marker="^", facecolors="none",
+               edgecolors=grey, linewidths=0.7, zorder=3)
+    ax.scatter(o.delta_coverage, y, s=13, marker="o",
+               color=[cc[c] for c in o.condition], zorder=4)
+    ax.set_yticks(y)
+    ax.set_yticklabels(o["sample"], fontsize=5.8)
+    ax.set_ylim(-0.8, len(o) - 0.2)
+    ax.set_xlabel("Change in normalisation offset [log$_2$]")
+    ax.set_ylabel("MS run")
+    minor_x(ax)
+    # condition brackets, so hue is read as condition and not as strategy
+    for c in conds:
+        yy = y[o.condition.to_numpy() == c]
+        ax.text(1.005, (yy.min() + yy.max()) / 2, c, transform=
+                mtransforms.blended_transform_factory(ax.transAxes, ax.transData),
+                color=cc[c], fontsize=7.5, va="center", ha="left")
+    ax.set_title("Global $\\geq$3/5 filter", fontsize=7.5, pad=4)
+    panel(ax, "A", (-0.155, 1.10))
+    # key in the upper right, where no run has a marker
+    ax.scatter([0.665], [0.965], s=13, marker="o", color="#2B2B2B",
+               transform=ax.transAxes, clip_on=False)
+    ax.text(0.695, 0.965, "coverage filter", transform=ax.transAxes, fontsize=6.4,
+            va="center")
+    ax.scatter([0.665], [0.905], s=11, marker="^", facecolors="none", edgecolors=grey,
+               linewidths=0.7, transform=ax.transAxes, clip_on=False)
+    ax.text(0.695, 0.905, "biological exclusions", transform=ax.transAxes,
+            fontsize=6.4, va="center", color=grey)
+
+    # ---- B: per contrast, contrast-specific filter ----------------------- #
+    ax = axes[1]
+    rows = []
+    for cn in cfg["contrasts"]:
+        a, b = pfx.contrast_conditions(cn)
+        g = (refit_offsets[refit_offsets.contrast == cn]
+             .groupby(["strategy", "condition"])["shift"].mean())
+        base = g[("original", a)] - g[("original", b)]
+        rows.append({"contrast": cn,
+                     "coverage": (g[("coverage", a)] - g[("coverage", b)]) - base,
+                     "biology": (g[("biology", a)] - g[("biology", b)]) - base})
+    t = pd.DataFrame(rows)
+    yy = np.arange(len(t))[::-1]
+    _dotted_zero(ax, cfg)
+    for i, r in t.iterrows():
+        ax.plot([r.biology, r.coverage], [yy[i], yy[i]], color="#D9D9D9", lw=0.7,
+                zorder=2)
+        ax.annotate(f"{r.coverage:+.2f}", (r.coverage, yy[i]), xytext=(0, 7),
+                    textcoords="offset points", ha="center", fontsize=6.2)
+    ax.scatter(t.biology, yy, s=11, marker="^", facecolors="none", edgecolors=grey,
+               linewidths=0.7, zorder=3)
+    ax.scatter(t.coverage, yy, s=13, marker="o", color="#2B2B2B", zorder=4)
+    ax.set_yticks(yy)
+    ax.set_yticklabels([c.replace("_vs_", " vs ") for c in t.contrast], fontsize=7)
+    ax.set_ylim(-0.6, len(t) - 0.4)
+    ax.set_xlim(-0.06, max(0.45, t.coverage.max() * 1.25))
+    ax.set_xlabel("Shift in the contrast's fold change [log$_2$]")
+    minor_x(ax)
+    ax.set_title("Contrast-specific $\\geq$3/5 filter", fontsize=7.5, pad=4)
+    panel(ax, "B", (-0.26, 1.10))
+
+    headline(fig, "Coverage filtering moves the normalisation reference by condition; "
+                  "biological exclusions leave it unchanged")
+    fig.subplots_adjust(left=0.090, right=0.955, top=0.845, bottom=0.115, wspace=0.40)
+    save(fig, out, "F1_normalisation", cfg,
+         "**Effect of the protein set on the normalisation reference.** Offsets were "
+         "re-estimated on each strategy's own protein subset from observed values only, "
+         "using ProteoFlux's median-equalisation rule, and are shown as the change from "
+         "the unfiltered estimate. (**A**) one row per MS run under the global "
+         "$\\geq$3/5 filter; filled circles are the coverage filter, coloured by "
+         "condition, open triangles the biological exclusions, and the grey segment "
+         "joins the two strategies for that run. (**B**) under the contrast-specific "
+         "filter, the net shift each strategy introduces into that contrast's fold "
+         "change, measured inside the pairwise refit relative to the same refit with no "
+         "protein filter; labels give the coverage value. B vs WT is the contrast whose "
+         "scale is least disturbed, because its filter removes fewest proteins. A shift "
+         "is a change in the reference against which abundances are expressed, not "
+         "evidence of a biological difference.", man)
+
+
+def f2_missingness(cfg, out, man, miss, asym, cfg_bands, pfx):
+    """Q: what are the missing values?
+
+    A: detection probability rises with abundance measured elsewhere, and A
+    detects least at matched abundance. The exceptions are not high-abundance.
+    """
+    cc = cfg["figures"]["condition_colors"]
+    grey = cfg["figures"]["neutral"]
+    conds = cfg["conditions"]
+    nrep = 5
+
+    fig, axes = plt.subplots(1, 2, figsize=(fw(cfg), 70 * MM), width_ratios=[1.25, 1])
+
+    # ---- A: detection rate against abundance elsewhere ------------------- #
+    ax = axes[0]
+    nbin = 10
+    per_bin = {}
+    first = {}
+    for c in conds:
+        ref = miss[f"reference_log2_excl_{c}"].to_numpy(dtype=float)
+        obs = miss[f"observed_{c}"].to_numpy(dtype=float)
+        ok = np.isfinite(ref)
+        ref, obs = ref[ok], obs[ok]
+        edges = np.quantile(ref, np.linspace(0, 1, nbin + 1))
+        idx = np.clip(np.digitize(ref, edges[1:-1]), 0, nbin - 1)
+        x = np.array([np.median(ref[idx == b]) for b in range(nbin)])
+        rate = np.array([obs[idx == b].mean() / nrep for b in range(nbin)])
+        per_bin[c] = int(np.bincount(idx, minlength=nbin).min())
+        ax.plot(x, 100 * rate, marker="o", ms=3.0, lw=1.0, color=cc[c],
+                label=c, zorder=3)
+        first[c] = (x[0], 100 * rate[0])
+    # label each curve at its left end, nudged apart where two curves meet
+    order = sorted(conds, key=lambda c: first[c][1])
+    used = []
+    for c in order:
+        x0, y0 = first[c]
+        while any(abs(y0 - u) < 6 for u in used):
+            y0 += 6
+        used.append(y0)
+        ax.annotate(c, (x0, y0), xytext=(-7, 0), textcoords="offset points",
+                    color=cc[c], fontsize=7.5, va="center", ha="right",
+                    fontweight="bold")
+    ax.set_xlabel("Abundance in the other two conditions [log$_2$]")
+    ax.set_ylabel("Replicates detected [%]")
+    ax.set_ylim(0, 104)
+    ax.set_xlim(left=ax.get_xlim()[0] - 0.7)
+    minor_x(ax); minor_y(ax)
+    ax.text(0.97, 0.06, f"abundance deciles, n $\\geq$ {min(per_bin.values())} per point",
+            transform=ax.transAxes, fontsize=6.2, color=grey, va="bottom", ha="right")
+    panel(ax, "A", (-0.165, 1.11))
+
+    # ---- B: the proteins the abundance explanation does not cover -------- #
+    ax = axes[1]
+    allref = np.concatenate([miss[f"reference_log2_excl_{c}"].to_numpy(dtype=float)
+                             for c in conds])
+    allref = allref[np.isfinite(allref)]
+    t1, t2 = np.percentile(allref, [33.3333, 66.6667])
+    ax.hist(allref, bins=60, color="#E8E8E8", zorder=1)
+    for v in (t1, t2):
+        ax.axvline(v, color=grey, lw=0.6, ls=(0, (2, 2)), zorder=2)
+    hmax = ax.get_ylim()[1]
+    ax.set_ylim(0, hmax * 1.58)
+    rng = np.random.default_rng(0)
+    slot = 0
+    for c in conds:
+        sel = asym[asym.pattern.str.startswith(c + " ")]
+        if sel.empty:
+            continue
+        yj = hmax * (1.05 + 0.11 * rng.random(len(sel)))
+        ax.scatter(sel.reference_log2, yj, s=9, color=cc[c], zorder=4)
+        ax.text(0.985, 0.875 - 0.072 * slot, f"missing in {c}, n = {len(sel)}",
+                transform=ax.transAxes, color=cc[c], fontsize=6.4, va="top",
+                ha="right")
+        slot += 1
+    for v, lab in ((allref.min() / 2 + t1 / 2, "low"), ((t1 + t2) / 2, "intermediate"),
+                   ((t2 + allref.max()) / 2, "high")):
+        ax.text(v, hmax * 1.50, lab, ha="center", fontsize=6.4, color=grey)
+    ax.set_xlabel("Abundance in the other two conditions [log$_2$]")
+    ax.set_ylabel("Protein groups")
+    minor_x(ax)
+    ax.set_title(f"All protein groups (bars), and the {len(asym)} absent from one\n"
+                 "condition yet seen in all 5 runs of both others (points)",
+                 fontsize=7, pad=4)
+    panel(ax, "B", (-0.235, 1.11))
+
+    headline(fig, "Detection probability rises with abundance, and condition A "
+                  "detects least at matched abundance")
+    fig.subplots_adjust(left=0.078, right=0.965, top=0.785, bottom=0.135, wspace=0.34)
+    save(fig, out, "F2_missingness", cfg,
+         "**Missingness against abundance measured elsewhere.** Abundance is the median "
+         "normalised log$_2$ intensity over the other two conditions only, so it never "
+         "uses the values that are missing, and is defined only for proteins seen "
+         "somewhere else. (**A**) proteins are split into deciles of that abundance "
+         "within each condition; points give the mean percentage of the five replicates "
+         "in which the protein was observed in `layers['raw']`, before imputation. All "
+         "three curves rise with abundance; condition A lies below WT and B across the "
+         "range, so A detects fewer proteins at matched abundance. (**B**) the "
+         "distribution of that abundance for all protein groups, with dashed tertile "
+         "boundaries, and above it the individual proteins absent from one condition "
+         "while observed in all five runs of both others, coloured by the condition "
+         "they are missing from and jittered vertically for legibility. None of them is "
+         "high-abundance. Low abundance elsewhere makes a detection-limit explanation "
+         "plausible; it does not establish one, and non-detection is not evidence of "
+         "biological absence.", man)
+
+
+def f3_differential(cfg, out, man, counts_a, counts_b, retention, refit, evidence,
+                    cfg_thr, pfx):
+    """Q: what do these analytical choices do to the reported findings?
+
+    A: the hit count falls by one to two orders of magnitude, and the cause is
+    filtering and refitting rather than the multiple-testing correction.
+    """
+    grey = cfg["figures"]["neutral"]
+    accent = cfg["figures"]["accent"]
+    ink = "#2B2B2B"
+    contrasts = cfg["contrasts"]
+    labels = [c.replace("_vs_", " vs ") for c in contrasts]
+
+    fig = plt.figure(figsize=(fw(cfg), 78 * MM))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.30, 1.0, 1.0], wspace=0.46,
+                          left=0.085, right=0.955, top=0.775, bottom=0.155)
+
+    # ---- A: hits at each analytical step --------------------------------- #
+    ax = fig.add_subplot(gs[0, 0])
+    steps = [("Published", "A", "original"), ("Filtered\n(same model)", "A", "coverage"),
+             ("Refit, no filter", "B", "original"), ("Refit + filter", "B", "coverage")]
+    yy = np.arange(len(contrasts))[::-1]
+    for i, cn in enumerate(contrasts):
+        vals = []
+        for _, which, strat in steps:
+            if which == "A":
+                r = counts_a[(counts_a.contrast == cn) & (counts_a.strategy == strat)]
+                vals.append(int(r.significant_recomputed_bh.iloc[0]))
+            else:
+                r = counts_b[(counts_b.contrast == cn) & (counts_b.strategy == strat)]
+                vals.append(int(r.significant_refit.iloc[0]))
+        v = np.maximum(np.array(vals, float), 0.7)
+        ax.plot(v[:2], [yy[i]] * 2, color=ink, lw=0.8, zorder=2)
+        ax.plot(v[2:], [yy[i]] * 2, color=accent, lw=0.8, zorder=2)
+        ax.scatter(v[:2], [yy[i]] * 2, s=[16, 22], marker="o",
+                   facecolors=["none", ink], edgecolors=ink, linewidths=0.8, zorder=3)
+        ax.scatter(v[2:], [yy[i]] * 2, s=[16, 22], marker="s",
+                   facecolors=["none", accent], edgecolors=accent, linewidths=0.8,
+                   zorder=3)
+        for k in (1, 3):
+            ax.annotate(f"{vals[k]}", (v[k], yy[i]), xytext=(0, 7 if k == 1 else -11),
+                        textcoords="offset points", ha="center", fontsize=6.4,
+                        color=ink if k == 1 else accent, fontweight="bold")
+        ax.annotate(f"{vals[0]}", (v[0], yy[i]), xytext=(0, 7),
+                    textcoords="offset points", ha="center", fontsize=6.2, color=grey)
+        ax.annotate(f"{vals[2]}", (v[2], yy[i]), xytext=(0, -11),
+                    textcoords="offset points", ha="center", fontsize=6.2,
+                    color="#7FBFAA")
+    ax.set_xscale("log")
+    ax.set_xlim(0.55, 2200)
+    ax.set_xticks([1, 10, 100, 1000])
+    ax.set_xticklabels(["1", "10", "100", "1000"])
+    ax.set_yticks(yy); ax.set_yticklabels(labels, fontsize=7.5)
+    ax.set_ylim(-0.55, len(contrasts) + 0.45)
+    ax.set_xlabel("Proteins at q < 0.05")
+    panel(ax, "A", (-0.27, 1.11))
+    for txt, col, mk, fy in (("published → filtered, same model", ink, "o", 0.965),
+                             ("refit without → with filter", accent, "s", 0.895)):
+        ax.scatter([0.035], [fy], s=18, marker=mk, color=col, transform=ax.transAxes,
+                   clip_on=False)
+        ax.text(0.075, fy, txt, transform=ax.transAxes, fontsize=6.4, va="center",
+                color=col)
+
+    # ---- B: what the filter keeps ---------------------------------------- #
+    ax = fig.add_subplot(gs[0, 1])
+    r = retention.set_index("contrast").loc[contrasts]
+    total = int(r.total_protein_groups.iloc[0])
+    kept_global = r.pass_global_filter.to_numpy()
+    rescued = r.rescued_by_contrast_filter.to_numpy()
+    removed = total - kept_global - rescued
+    ax.barh(yy, kept_global, color="#C9C9C9", height=0.55, zorder=3)
+    ax.barh(yy, rescued, left=kept_global, color=accent, height=0.55, zorder=3)
+    ax.barh(yy, removed, left=kept_global + rescued, color="#F0F0F0", height=0.55,
+            zorder=3)
+    for i in range(len(contrasts)):
+        if rescued[i] >= 50:
+            ax.annotate(f"+{rescued[i]}", (kept_global[i] + rescued[i] / 2, yy[i]),
+                        ha="center", va="center", fontsize=6.4, color="white",
+                        fontweight="bold", zorder=4)
+        else:
+            ax.annotate(f"+{rescued[i]}", (kept_global[i] + rescued[i], yy[i]),
+                        xytext=(3, 0), textcoords="offset points", va="center",
+                        fontsize=6.4, color=accent, fontweight="bold", zorder=4)
+    ax.set_yticks(yy); ax.set_yticklabels(labels, fontsize=7.5)
+    ax.set_ylim(-0.55, len(contrasts) + 0.45)
+    ax.set_xlim(0, total)
+    ax.set_xlabel("Protein groups")
+    minor_x(ax)
+    ax.set_title("Eligible for the comparison", fontsize=7.5, pad=4)
+    panel(ax, "B", (-0.30, 1.11))
+    for txt, col, fy in (("kept by both filters", "#9A9A9A", 0.965),
+                         ("rescued by the contrast filter", accent, 0.895)):
+        ax.add_patch(plt.Rectangle((0.035, fy - 0.020), 0.045, 0.040, color=col,
+                                   transform=ax.transAxes, clip_on=False, lw=0))
+        ax.text(0.095, fy, txt, transform=ax.transAxes, fontsize=6.4, va="center",
+                color=col if col != "#9A9A9A" else grey)
+
+    # ---- C: the refit also moves the estimates --------------------------- #
+    ax = fig.add_subplot(gs[0, 2])
+    _dotted_zero(ax, cfg)
+    for i, cn in enumerate(contrasts):
+        x = (refit[(refit.contrast == cn) & (refit.strategy == "original")]
+             .set_index("protein_id").log2fc_refit)
+        y = (refit[(refit.contrast == cn) & (refit.strategy == "coverage")]
+             .set_index("protein_id").log2fc_refit)
+        j = y.index.intersection(x.index)
+        d = (y[j] - x[j]).to_numpy()
+        d = d[np.isfinite(d)]
+        q = np.percentile(d, [2.5, 25, 50, 75, 97.5])
+        ax.plot([q[0], q[4]], [yy[i]] * 2, color=grey, lw=0.7, zorder=3)
+        ax.plot([q[1], q[3]], [yy[i]] * 2, color=ink, lw=2.6, zorder=4,
+                solid_capstyle="butt")
+        ax.scatter([q[2]], [yy[i]], s=16, color="white", edgecolors=ink,
+                   linewidths=0.8, zorder=5)
+        ax.annotate(f"{q[2]:+.2f}", (q[2], yy[i]), xytext=(0, 8),
+                    textcoords="offset points", ha="center", fontsize=6.4)
+    ax.set_yticks(yy); ax.set_yticklabels(labels, fontsize=7.5)
+    ax.set_ylim(-0.55, len(contrasts) + 0.45)
+    ax.set_xlabel("Change in log$_2$ fold change")
+    minor_x(ax)
+    ax.set_title("Estimates, not just hit counts", fontsize=7.5, pad=4)
+    panel(ax, "C", (-0.30, 1.11))
+
+    headline(fig, "Filtering and refitting, not the multiple-testing correction, "
+                  "remove almost all of the reported differences")
+    save(fig, out, "F3_differential", cfg,
+         "**Consequences of the filtering and modelling choices for the reported "
+         "results.** (**A**) proteins at q < 0.05 on a logarithmic axis. Circles are "
+         "ProteoFlux's own model with its original fold changes and p-values, open for "
+         "the published result over all 3582 protein groups and filled after the "
+         "contrast-specific $\\geq$3/5 filter with Benjamini-Hochberg re-applied inside "
+         "that testing universe. Squares are the refit, in which normalisation, "
+         "`lc_conmed` imputation and the limma fit were redone on the contrast's own ten "
+         "runs using ProteoFlux v1.10.4's code, open without a protein filter and filled "
+         "with it. The two tracks are different models and are not joined; the step "
+         "within each track is attributable to filtering alone. Counts of 0 are drawn at "
+         "the axis minimum. (**B**) protein groups eligible for each comparison: grey, "
+         "retained by both the global and the contrast-specific filter; green, admitted "
+         "only by the contrast-specific filter because the condition that blocked them "
+         "is not part of that contrast; pale, below $\\geq$3/5 in a condition the "
+         "contrast does test. (**C**) the refit also changes the estimates: the "
+         "distribution over all tested proteins of the change in log$_2$ fold change "
+         "between the refit without and with the filter, as median, interquartile range "
+         "and 2.5-97.5 percentiles, labelled with the median. Removing a protein, "
+         "re-correcting a q-value and refitting a model are distinct events and are "
+         "never combined in one panel.", man)

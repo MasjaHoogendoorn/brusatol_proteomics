@@ -16,10 +16,9 @@ import pfxfig as F
 MAIN = ["M1_missingness", "M2_preprocessing", "M3_pca", "M4_volcano",
         "M5_method_comparison", "M6_examples"]
 SUPP = ["S1_correlation", "S2_detection", "S3_normalisation",
-        "S4_significance_vs_evidence"]
-FILT = ["F1_filtering_normalisation", "F2_missingness_abundance",
-        "F3_filtering_volcano", "F4_contrast_filtering_volcano",
-        "F5_refit_volcano"]
+        "S4_significance_vs_evidence", "S5_filtered_volcano_grid",
+        "S6_refit_volcano_grid"]
+FILT = ["F1_normalisation", "F2_missingness", "F3_differential"]
 SUBDIR = {**{s: "main" for s in MAIN},
           **{s: "supplementary" for s in SUPP},
           **{s: "filtering" for s in FILT}}
@@ -162,3 +161,64 @@ def test_no_figure_outside_the_declared_sets(figdir):
     declared = set(MAIN + SUPP + FILT)
     assert found <= declared, f"unexpected figures: {sorted(found - declared)}"
     assert set(MAIN + SUPP) <= found, f"missing figures: {sorted(set(MAIN+SUPP) - found)}"
+
+
+# --------------------------------------------------------------------------- #
+# the declarative headlines must be true of the data they are drawn from
+# --------------------------------------------------------------------------- #
+def _filt(cfg, name, **kw):
+    p = cfg["output_dir"] / "filtering" / name
+    if not p.exists():
+        pytest.skip(f"{name} not built")
+    return pd.read_csv(p, **kw)
+
+
+def test_f1_headline_coverage_moves_the_reference_and_biology_does_not(cfg):
+    """'Coverage filtering moves the normalisation reference by condition;
+    biological exclusions leave it unchanged.'"""
+    o = _filt(cfg, "normalisation_offsets.csv", dtype={"sample": str})
+    assert o.delta_biology.abs().max() < 0.05, "biology moves offsets after all"
+    assert o.delta_coverage.abs().max() > 0.3, "coverage barely moves offsets"
+    by = o.groupby("condition").delta_coverage.median()
+    assert by.max() > 0 > by.min(), "coverage shift is not condition-specific"
+
+
+def test_f2_headline_detection_rises_with_abundance_and_a_is_lowest(cfg):
+    """'Detection probability rises with abundance, and condition A detects
+    least at matched abundance.'"""
+    m = _filt(cfg, "missingness_vs_abundance.csv.gz", dtype={"protein_id": str})
+    rates = {}
+    for c in cfg["conditions"]:
+        ref = m[f"reference_log2_excl_{c}"].to_numpy(float)
+        obs = m[f"observed_{c}"].to_numpy(float)
+        ok = np.isfinite(ref)
+        ref, obs = ref[ok], obs[ok]
+        e = np.quantile(ref, np.linspace(0, 1, 11))
+        idx = np.clip(np.digitize(ref, e[1:-1]), 0, 9)
+        r = np.array([obs[idx == b].mean() / 5 for b in range(10)])
+        assert r[0] < r[-1], f"{c}: detection does not rise with abundance"
+        rates[c] = r
+    others = [c for c in cfg["conditions"] if c != "A"]
+    low = slice(0, 5)   # where the curves are separable at all
+    for c in others:
+        assert (rates["A"][low] < rates[c][low]).all(), \
+            f"A is not below {c} in the lower deciles"
+
+
+def test_f3_headline_filtering_not_the_correction_removes_the_hits(cfg):
+    """'Filtering and refitting, not the multiple-testing correction, remove
+    almost all of the reported differences.'"""
+    d = cfg["output_dir"] / "filtering" / "contrast"
+    if not (d / "analysis_a_by_strategy.csv").exists():
+        pytest.skip("contrast tables not built")
+    a = pd.read_csv(d / "analysis_a_by_strategy.csv")
+    for cn in cfg["contrasts"]:
+        row = a[(a.contrast == cn) & (a.strategy == "coverage")].iloc[0]
+        published = int(a[(a.contrast == cn)
+                          & (a.strategy == "original")].significant_recomputed_bh.iloc[0])
+        removed = int(row.lost_by_removal)
+        recorrected = published - removed - int(row.significant_recomputed_bh)
+        assert removed > recorrected, (
+            f"{cn}: BH recorrection ({recorrected}) removes more than filtering "
+            f"({removed}), so the headline is wrong")
+        assert int(row.gained_by_smaller_universe) == 0
