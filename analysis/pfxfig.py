@@ -1008,7 +1008,7 @@ def s4_significance_vs_evidence(a, cfg, out, man, pfx):
 # FILTERING FIGURES (stage 4 feeds these)
 # --------------------------------------------------------------------------- #
 STRATEGY_LABEL = {"original": "Original", "coverage": "Coverage $\\geq$3/5",
-                  "biology": "PI exclusions", "combined": "Combined"}
+                  "biology": "Biological exclusions", "combined": "Combined"}
 
 
 def f1_filtering_normalisation(cfg, out, man, offsets):
@@ -1043,7 +1043,7 @@ def f1_filtering_normalisation(cfg, out, man, offsets):
                     ha="center", va="bottom", fontsize=7, color=cc[c])
             start = k
     for s, mk, lab, fy in zip(strat, ["o", "^", "s"],
-                              ["coverage", "PI exclusions", "combined"],
+                              ["coverage", "biological exclusions", "combined"],
                               [0.30, 0.21, 0.12]):
         ax.plot(0.03, fy, marker=mk, ms=3.4, transform=ax.transAxes,
                 mfc="none" if s == "biology" else "black", mec="black", mew=0.6,
@@ -1077,7 +1077,7 @@ def f1_filtering_normalisation(cfg, out, man, offsets):
          "median-equalisation offsets were re-estimated on its own protein subset from "
          "observed values, centred so the arbitrary reference level cancels, and are shown "
          "as the change from the original. (A) per run. (B) the mean change within each "
-         "condition. The PI's biological exclusions barely move the correction; the "
+         "condition. The biological exclusions barely move the correction; the "
          "coverage filter moves it substantially and in opposite directions for A versus WT "
          "and B, because it removes the low-abundance tail that each run's own median sits "
          "on, and removes more of it from the runs that detect least.", man)
