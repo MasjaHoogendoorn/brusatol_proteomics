@@ -124,9 +124,19 @@ def main(argv: list[str]) -> int:
             pd.read_csv(tdir / "normalisation_offsets.csv", dtype={"sample": str}),
             pd.read_csv(tdir / "normalisation_effect_on_foldchange.csv"))
         F.t2_foldchange_agreement(cfg, tfig_dir, tbt_man, integrated)
-        F.t3_significance_composition(
-            cfg, tfig_dir, tbt_man, integrated,
-            pd.read_csv(tdir / "significance_counts.csv"))
+        counts22 = pd.read_csv(tdir / "significance_counts.csv")
+        F.t3_significance_composition(cfg, tfig_dir, tbt_man, integrated, counts22)
+        try:
+            import plotly  # noqa: F401
+        except ImportError:
+            print("plotly absent; skipping the 2x2 interactive summary")
+        else:
+            import json
+            F.two_by_two_interactive(
+                cfg, pfx.ensure_outdir(cfg, "figures/interactive"), counts22,
+                integrated,
+                pd.read_csv(tdir / "robust_proteins.csv", dtype={"protein_id": str}),
+                json.loads((tdir / "validation.json").read_text()), pfx)
     else:
         print("2x2 tables absent; skipping T1-T3 (run 07_two_by_two.py and 07b)")
 

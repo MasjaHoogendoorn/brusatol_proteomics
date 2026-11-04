@@ -218,3 +218,60 @@ def test_T3_headline_fraction_of_limma_hits_resting_on_sparse_data(tdir):
                 fr.append(100 * int((s[f"significant_{k}"]
                                      & (s.evidence != "both >=3/5")).sum()) / n)
     assert min(fr) > 40 and max(fr) < 95, f"headline range is now {min(fr):.0f}-{max(fr):.0f}%"
+
+
+# --------------------------------------------------------------------------- #
+# the interactive summary must say what the tables say
+# --------------------------------------------------------------------------- #
+@pytest.fixture(scope="session")
+def page(cfg):
+    pytest.importorskip("plotly")
+    p = cfg["output_dir"] / "figures" / "interactive" / "two_by_two.html"
+    if not p.exists():
+        pytest.skip("interactive summary not built")
+    return p.read_text()
+
+
+def test_page_counts_match_the_significance_table(cfg, tdir, page):
+    import re
+    counts = pd.read_csv(tdir / "significance_counts.csv")
+    body = page.split("<h2>1")[1].split("<h2>2")[0]
+    rows = re.findall(r"<tr><td>([^<]+)</td>(.*?)</tr>", body, flags=re.S)
+    assert len(rows) == len(cfg["contrasts"])
+    for name, cells in rows:
+        cn = name.replace(" vs ", "_vs_")
+        shown = [int(x) for x in re.findall(r"<b>(\d+)</b>", cells)]
+        want = [int(counts[(counts.contrast == cn)
+                           & (counts.analysis == k)].significant_q.iloc[0])
+                for k in ("A", "B", "C", "D")]
+        assert shown == want, f"{cn}: page {shown}, table {want}"
+
+
+def test_page_robust_table_matches_the_robust_file(tdir, page):
+    r = pd.read_csv(tdir / "robust_proteins.csv", dtype={"protein_id": str})
+    section = page.split("<h2>4")[1].split("<h2>Method")[0]
+    assert section.count("<tr>") - 1 == len(r)
+    for pid in r.protein_id.unique():
+        assert f"<td>{pid}</td>" in section, f"{pid} missing from the page"
+
+
+def test_page_is_self_contained_and_quotes_its_controls(tdir, page, val):
+    assert page.count("Plotly.newPlot") == 3
+    # no external script or stylesheet: the file must open with no network.
+    # (the string "cdn.plot.ly" does occur inside the embedded bundle itself,
+    # so the test looks at tags, not at the text.)
+    import re as _re
+    external = _re.findall(r'<(?:script|link)[^>]+(?:src|href)\s*=\s*["\']([^"\']+)',
+                           page)
+    assert not [u for u in external if u.startswith(("http", "//"))], external
+    assert str(val["n_complete_case_proteins"]) in page
+    assert str(val["missing_cells"]) in page
+    assert str(val["n_proteins"]) in page
+
+
+def test_page_leaves_no_unrendered_placeholder(page):
+    import re
+    body = re.sub(r"<script.*?</script>", "", page, flags=re.S)
+    body = re.sub(r"<style.*?</style>", "", body, flags=re.S)
+    assert not re.findall(r"\{[^{}]{0,60}\}", body)
+    assert "_vs_" not in re.sub(r"<[^>]+>", "", body), "raw contrast ids are showing"

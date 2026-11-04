@@ -1921,3 +1921,261 @@ def t3_significance_composition(cfg, out, man, integrated, counts):
          "two proDA analyses report almost only well-measured proteins. This is a "
          "difference in what the models do with missing data, not evidence that either is "
          "correct.", man)
+
+
+# --------------------------------------------------------------------------- #
+# 2 x 2 INTERACTIVE SUMMARY                                                    #
+#                                                                              #
+# One self-contained page carrying the whole comparison, for showing to people #
+# rather than printing. Built from the same tables as T1-T3 and the report, so #
+# it cannot drift from them; a test checks every count against those tables.   #
+# The static figures remain the ones of record.                                #
+# --------------------------------------------------------------------------- #
+TBT_ANALYSIS = {"A": "A &middot; original norm + limma",
+                "B": "B &middot; common-reference + limma",
+                "C": "C &middot; original norm + proDA",
+                "D": "D &middot; common-reference + proDA"}
+
+
+def _tbt_counts_fig(cfg, counts, have):
+    import plotly.graph_objects as go
+    thr = float(cfg["qvalue_threshold"])
+    fig = go.Figure()
+    for k in have:
+        s = counts[counts.analysis == k].set_index("contrast").reindex(cfg["contrasts"])
+        fig.add_trace(go.Bar(
+            x=[c.replace("_vs_", " vs ") for c in s.index],
+            y=s.significant_q, name=k,
+            marker_color="#2B2B2B" if k in ("A", "B") else "#009E73",
+            marker_pattern_shape="" if k in ("A", "C") else "/",
+            customdata=np.column_stack([s.n_tested, s.significant_q_and_fc,
+                                        s.n_not_estimable]),
+            hovertemplate=("<b>%{x} &mdash; " + k + "</b><br>"
+                           f"q &lt; {thr}: %{{y}}<br>"
+                           "and |log2FC| &ge; 1: %{customdata[1]}<br>"
+                           "tested: %{customdata[0]}<br>"
+                           "not estimable: %{customdata[2]}<extra></extra>")))
+    fig.update_layout(barmode="group", template="simple_white", height=380,
+                      margin=dict(l=70, r=30, t=30, b=55),
+                      yaxis_title=f"Proteins at q &lt; {thr}",
+                      legend=dict(orientation="h", y=1.1, x=0),
+                      font=dict(family="Arial, Helvetica, sans-serif", size=13))
+    return fig
+
+
+def _tbt_scatter_fig(cfg, integrated, pairs):
+    from plotly.subplots import make_subplots
+    import plotly.graph_objects as go
+    t = integrated[integrated.contrast == "A_vs_WT"]
+    lim = float(np.ceil(np.nanmax(np.abs(np.concatenate(
+        [t[f"log2fc_{k}"].to_numpy(float) for x, y in pairs for k in (x, y)])))))
+    fig = make_subplots(rows=1, cols=len(pairs), horizontal_spacing=0.06,
+                        subplot_titles=[f"{x} vs {y}" for x, y in pairs])
+    for i, (x, y) in enumerate(pairs, start=1):
+        for ev in EV_ORDER:
+            s = t[t.evidence == ev]
+            colour = EV_STYLE[ev][0]
+            fig.add_trace(go.Scattergl(
+                x=s[f"log2fc_{x}"], y=s[f"log2fc_{y}"], mode="markers",
+                name=ev.replace(">=", "≥"), legendgroup=ev,
+                showlegend=(i == 1),
+                marker=dict(color=colour, size=4.5, line=dict(width=0)),
+                customdata=np.column_stack([
+                    s.protein_id, s.gene_names.astype(str),
+                    s[f"q_{x}"], s[f"q_{y}"],
+                    s.observed_WT, s.observed_A, s.observed_B]),
+                hovertemplate=("<b>%{customdata[0]}</b> %{customdata[1]}<br>"
+                               f"log2FC {x} %{{x:.2f}} &nbsp; q %{{customdata[2]:.2e}}<br>"
+                               f"log2FC {y} %{{y:.2f}} &nbsp; q %{{customdata[3]:.2e}}<br>"
+                               "observed WT %{customdata[4]}/5 A %{customdata[5]}/5 "
+                               "B %{customdata[6]}/5<extra></extra>")),
+                row=1, col=i)
+        fig.add_trace(go.Scattergl(x=[-lim, lim], y=[-lim, lim], mode="lines",
+                                   line=dict(color="#B02418", width=1, dash="dash"),
+                                   showlegend=False, hoverinfo="skip"), row=1, col=i)
+        fig.update_xaxes(range=[-lim, lim], title_text=f"log2FC, {x}", row=1, col=i)
+        fig.update_yaxes(range=[-lim, lim], title_text=f"log2FC, {y}", row=1, col=i,
+                         scaleanchor=f"x{i if i > 1 else ''}", scaleratio=1)
+    fig.update_layout(template="simple_white", height=430,
+                      margin=dict(l=70, r=30, t=50, b=55),
+                      legend=dict(orientation="h", y=1.14, x=0),
+                      font=dict(family="Arial, Helvetica, sans-serif", size=13))
+    return fig
+
+
+def _tbt_composition_fig(cfg, integrated, have):
+    from plotly.subplots import make_subplots
+    import plotly.graph_objects as go
+    fig = make_subplots(rows=1, cols=len(cfg["contrasts"]), shared_yaxes=True,
+                        horizontal_spacing=0.03,
+                        subplot_titles=[c.replace("_vs_", " vs ")
+                                        for c in cfg["contrasts"]])
+    for i, cn in enumerate(cfg["contrasts"], start=1):
+        t = integrated[integrated.contrast == cn]
+        for ev in EV_ORDER:
+            vals = [int((t[f"significant_{k}"] & (t.evidence == ev)).sum())
+                    for k in have]
+            fig.add_trace(go.Bar(
+                y=have, x=vals, orientation="h", name=ev.replace(">=", "≥"),
+                legendgroup=ev, showlegend=(i == 1),
+                marker_color=EV_STYLE[ev][0],
+                hovertemplate=("<b>%{y} &mdash; " + cn.replace("_vs_", " vs ") + "</b><br>"
+                               + ev.replace(">=", "≥")
+                               + ": %{x} proteins<extra></extra>")), row=1, col=i)
+    fig.update_layout(barmode="stack", template="simple_white", height=330,
+                      margin=dict(l=70, r=30, t=50, b=55),
+                      legend=dict(orientation="h", y=1.2, x=0,
+                                  title_text="measurement evidence  "),
+                      font=dict(family="Arial, Helvetica, sans-serif", size=13))
+    fig.update_yaxes(autorange="reversed")
+    fig.update_xaxes(title_text="Proteins at q &lt; 0.05", matches="x")
+    return fig
+
+
+def _tbt_table(robust, have):
+    cols = ["protein_id", "gene_names", "contrast", "observed_WT", "observed_A",
+            "observed_B"] + [f"log2fc_{k}" for k in have] + ["biologically_excluded"]
+    cols = [c for c in cols if c in robust.columns]
+    head = "".join(f"<th>{c.replace('_', ' ')}</th>" for c in cols)
+    rows = []
+    for _, r in robust[cols].iterrows():
+        cells = []
+        for c in cols:
+            v = r[c]
+            if c == "contrast":
+                v = str(v).replace("_vs_", " vs ")
+            elif isinstance(v, (float, np.floating)):
+                v = f"{v:.2f}"
+            elif isinstance(v, (bool, np.bool_)):
+                v = "yes" if v else ""
+            cells.append(f"<td>{v}</td>")
+        rows.append("<tr>" + "".join(cells) + "</tr>")
+    return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+
+
+def two_by_two_interactive(cfg, out, counts, integrated, robust, validation, pfx):
+    """Write the one-page interactive summary of the 2 x 2."""
+    have = [k for k in ("A", "B", "C", "D") if f"significant_{k}" in integrated]
+    pairs = [(x, y) for x, y in (("A", "B"), ("A", "C"), ("B", "D"))
+             if f"log2fc_{x}" in integrated and f"log2fc_{y}" in integrated]
+    figs = [_tbt_counts_fig(cfg, counts, have),
+            _tbt_scatter_fig(cfg, integrated, pairs),
+            _tbt_composition_fig(cfg, integrated, have)]
+    blocks = [f.to_html(include_plotlyjs=(i == 0), full_html=False,
+                        config={"displaylogo": False})
+              for i, f in enumerate(figs)]
+
+    av = validation["A_vs_shipped"]
+    v = validation.get("versions", {})
+    thr = cfg["qvalue_threshold"]
+    fcthr = cfg.get("log2fc_threshold", 1.0)
+    counts_tbl = ["<table><thead><tr><th>contrast</th>"
+                  + "".join(f"<th>{TBT_ANALYSIS[k]}</th>" for k in have)
+                  + "</tr></thead><tbody>"]
+    for cn in cfg["contrasts"]:
+        cells = []
+        for k in have:
+            r = counts[(counts.contrast == cn) & (counts.analysis == k)]
+            cells.append(f"<td><b>{int(r.significant_q.iloc[0])}</b></td>")
+        counts_tbl.append(f"<tr><td>{cn.replace('_vs_', ' vs ')}</td>"
+                          + "".join(cells) + "</tr>")
+    counts_tbl.append("</tbody></table>")
+
+    html = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Normalisation x inference</title>
+<style>
+ :root {{ --ink:#2B2B2B; --muted:#5A5A5A; --rule:#E2E2E2; }}
+ body {{ font-family: Arial, Helvetica, "Liberation Sans", sans-serif;
+        color: var(--ink); background:#fff; margin:0 auto; max-width:1180px;
+        padding: 28px 22px 60px; line-height:1.5; }}
+ h1 {{ font-size:24px; margin:0 0 4px; }}
+ h2 {{ font-size:17px; margin:34px 0 6px; padding-top:14px;
+       border-top:1px solid var(--rule); }}
+ p  {{ font-size:14px; max-width:78ch; }}
+ .sub {{ color:var(--muted); font-size:13px; margin-top:0; }}
+ .lead {{ font-size:15px; }}
+ table {{ border-collapse:collapse; font-size:13px; margin:10px 0 4px; }}
+ th,td {{ border-bottom:1px solid var(--rule); padding:5px 11px 5px 0;
+          text-align:left; white-space:nowrap; }}
+ th {{ font-weight:bold; color:var(--muted); font-weight:600; }}
+ .note {{ color:var(--muted); font-size:12.5px; max-width:84ch; }}
+ .box {{ background:#F7F7F7; padding:12px 16px; font-size:13px;
+         margin:14px 0; }}
+ code {{ background:#F0F0F0; padding:1px 4px; font-size:12.5px; }}
+</style></head><body>
+
+<h1>Normalisation reference &times; inference method</h1>
+<p class="sub">A controlled 2&nbsp;&times;&nbsp;2 on the NS001 brusatol dataset &mdash;
+ {validation['n_proteins']} protein groups, {validation['n_samples']} runs,
+ three contrasts. Hover any point or bar for detail.</p>
+
+<p class="lead">All four analyses use the same proteins, the same runs, the same
+contrast directions and the same protein and sample order. They differ in two
+things only: which proteins define the normalisation reference, and how missing
+measurements are handled during inference. Nothing is filtered out of any
+analysis.</p>
+
+<div class="box">
+<b>Controls.</b> Analysis A reproduces the delivered Biozentrum result to
+max |&Delta;log2FC| = {av['max_abs_dlog2fc']:.1e} and max |&Delta;q| =
+{av['max_abs_dq']:.1e}, with identical significant sets &mdash;
+{', '.join(f"{n} ({c.replace('_vs_', ' vs ')})"
+           for c, n in zip(av['contrast_order'], av['significant_reproduced']))}.
+The common reference is the <b>{validation['n_complete_case_proteins']}</b>
+proteins measured in all {validation['n_samples']} runs. A and C received the
+same normalised matrix, B and D the same one, verified by checksum. Both
+normalisations preserve all {validation['missing_cells']} missing cells.
+</div>
+
+<h2>1 &nbsp; The four results</h2>
+<p>Proteins at q &lt; {thr}. The model axis moves these counts by a factor of
+20 to 140; the normalisation axis moves them by about two.</p>
+{''.join(counts_tbl)}
+{blocks[0]}
+
+<h2>2 &nbsp; Where the analyses disagree</h2>
+<p>A vs WT. The dashed line is identity. Changing the <b>normalisation</b>
+(left) moves the well-measured bulk off identity together. Changing the
+<b>model</b> (middle, right) leaves well-measured proteins almost exactly on
+identity and moves only those missing from a condition.</p>
+{blocks[1]}
+
+<h2>3 &nbsp; What each hit list is made of</h2>
+<p>The same significant proteins, split by how well each was actually measured
+in the two conditions being compared. The split is an annotation computed from
+the pre-imputation values; it filtered nothing.</p>
+{blocks[2]}
+
+<h2>4 &nbsp; What survives all four analyses</h2>
+<p>Significant at q &lt; {thr} in every analysis, same direction everywhere,
+|log2FC| &ge; {fcthr:g} everywhere, and at least three observed values in each
+condition of the contrast.</p>
+{_tbt_table(robust, have)}
+<p class="note">Every proDA hit is also a limma hit, in all six contrast
+&times; normalisation combinations, so proDA's list is a strict subset rather
+than a competing one.</p>
+
+<h2>Method and limits</h2>
+<p class="note">
+ProteoFlux {v.get('proteoflux', '1.10.4')} (pinned checkout) for normalisation,
+<code>lc_conmed</code> imputation and the limma fit;
+proDA {v.get('proDA', '?')} on R {v.get('R', '?')} for the missingness-aware fit.
+Benjamini&ndash;Hochberg per contrast over all {validation['n_proteins']}
+proteins. <code>lc_conmed</code> seed 42.
+<br><br>
+No normalisation can be shown correct from these data: every method removes a
+per-sample location term by construction. The original estimates it from each
+run's own detected set, the common reference from proteins detected everywhere,
+and choosing between them moves A vs WT fold changes by about half a log2 unit.
+Deciding it needs an orthogonal measure of total protein per parasite. Nor does
+agreement between the four analyses establish biological truth &mdash; they
+share the same underlying measurements.
+</p>
+</body></html>"""
+    path = out / "two_by_two.html"
+    path.write_text(html)
+    print(f"  two_by_two.html: {path.stat().st_size / 1e6:.1f} MB "
+          "(offline, plotly.js embedded)")
+    return path

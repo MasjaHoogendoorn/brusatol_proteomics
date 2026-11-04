@@ -111,6 +111,11 @@ and 600-dpi PNG with editable text. Captions are in `results/figures/FIGURES.md`
 self-contained 10 MB file, no network needed. Hovering a point gives the protein and gene,
 its description, the observed counts in WT/A/B, the fold change, both q-values and whether
 the biological exclusion list matched it. It is for exploration; the static S5 is the figure of record.
+
+`results/figures/interactive/two_by_two.html` is a one-page interactive summary of the
+2x2 — the counts, the fold-change agreement, the hit-list composition and the 16 robust
+proteins, with the controls stated at the top. 5.9 MB, self-contained, built from the same
+tables as T1-T3; made for showing to people rather than printing.
 Each supports a claim made in the main set rather than making one of its own.
 
 **Filtering — stages 4 and 4b, in the order a reader needs them**
