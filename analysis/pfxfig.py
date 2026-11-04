@@ -1553,3 +1553,144 @@ def f3_differential(cfg, out, man, counts_a, counts_b, retention, refit, evidenc
          "and 2.5-97.5 percentiles, labelled with the median. Removing a protein, "
          "re-correcting a q-value and refitting a model are distinct events and are "
          "never combined in one panel.", man)
+
+
+# --------------------------------------------------------------------------- #
+# INTERACTIVE COMPANION                                                        #
+#                                                                              #
+# An exploration tool, not a figure of record: a thesis or a paper takes the   #
+# static S5. It is built from the same table, the same config thresholds and   #
+# the same condition colours as S5, so the two cannot disagree about which     #
+# proteins were tested or which are significant; a test asserts that.          #
+# --------------------------------------------------------------------------- #
+def _interactive_rows(cfg, long, pfx, q_col):
+    """Per panel: the drawn points, split into the three classes S5 uses."""
+    thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
+    out = {}
+    for cn in cfg["contrasts"]:
+        up, down = pfx.contrast_conditions(cn)
+        rows = long[long.contrast == cn]
+        for s in sorted(set(rows.strategy)):
+            t = rows[rows.strategy == s]
+            if "retained" in t:
+                t = t[t.retained.to_numpy().astype(bool)]
+            fc = t.log2fc.to_numpy(dtype=float)
+            q = t[q_col].to_numpy(dtype=float)
+            hit = (q < thr) & (np.abs(fc) >= fcthr)
+            out[(cn, s)] = {
+                "table": t, "fc": fc, "q": q,
+                "classes": [("not significant", ~hit, "#C4C4C4"),
+                            (f"higher in {down}", hit & (fc < 0),
+                             cfg["figures"]["condition_colors"][down]),
+                            (f"higher in {up}", hit & (fc > 0),
+                             cfg["figures"]["condition_colors"][up])],
+            }
+    return out
+
+
+def s5_interactive_figure(cfg, long, master, pfx, q_col="q_recomputed",
+                          strategies=("original", "coverage", "biology", "combined")):
+    """The 3x4 grid as a plotly figure. No file IO, so tests can check it."""
+    from plotly.subplots import make_subplots
+    import plotly.graph_objects as go
+
+    thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
+    contrasts = cfg["contrasts"]
+    meta = master.set_index("protein_id")
+    desc = meta["description"].astype(str).str.slice(0, 80) if "description" in meta else None
+
+    panels = _interactive_rows(cfg, long, pfx, q_col)
+    titles = [CONTRAST_LABEL[s] for s in strategies] + [""] * (len(contrasts) - 1) * len(strategies)
+    fig = make_subplots(rows=len(contrasts), cols=len(strategies),
+                        subplot_titles=titles, horizontal_spacing=0.035,
+                        vertical_spacing=0.085)
+
+    for r, cn in enumerate(contrasts, start=1):
+        xs = np.concatenate([panels[(cn, s)]["fc"] for s in strategies])
+        ys = np.concatenate([-np.log10(np.clip(panels[(cn, s)]["q"], 1e-300, None))
+                             for s in strategies])
+        xlim = float(np.ceil(np.nanmax(np.abs(xs)) * 2) / 2)
+        ymax = float(np.ceil(np.nanmax(ys[np.isfinite(ys)])) * 1.16 + 0.5)
+
+        for c, s in enumerate(strategies, start=1):
+            p = panels[(cn, s)]
+            t, fc, q = p["table"], p["fc"], p["q"]
+            ids = t.protein_id.to_numpy()
+            m = meta.reindex(ids)
+            cd = np.column_stack([
+                ids,
+                m["gene_names"].astype(str).to_numpy() if "gene_names" in m else ids,
+                desc.reindex(ids).to_numpy() if desc is not None else [""] * len(ids),
+                m["observed_WT"].to_numpy(), m["observed_A"].to_numpy(),
+                m["observed_B"].to_numpy(),
+                q, t.q_original.to_numpy() if "q_original" in t else q,
+                np.where(m["biologically_excluded"].to_numpy(), "biologically excluded", ""),
+            ])
+            for name, sel, colour in p["classes"]:
+                if not sel.any():
+                    continue
+                fig.add_trace(go.Scattergl(
+                    x=fc[sel], y=-np.log10(np.clip(q[sel], 1e-300, None)),
+                    mode="markers", name=name,
+                    legendgroup=f"{cn}|{name}", legendgrouptitle_text=
+                    cn.replace("_vs_", " vs ") if name.startswith("not") else None,
+                    showlegend=(c == 1),
+                    marker=dict(color=colour, size=4.5,
+                                line=dict(width=0)),
+                    customdata=cd[sel],
+                    hovertemplate=(
+                        "<b>%{customdata[0]}</b>  %{customdata[1]}<br>"
+                        "%{customdata[2]}<br>"
+                        "observed  WT %{customdata[3]}/5 &nbsp; A %{customdata[4]}/5"
+                        " &nbsp; B %{customdata[5]}/5<br>"
+                        "log2FC %{x:.2f} &nbsp; q %{customdata[6]:.2e}"
+                        " &nbsp; (as published %{customdata[7]:.2e})<br>"
+                        "%{customdata[8]}<extra></extra>"),
+                ), row=r, col=c)
+
+            fig.add_hline(y=-np.log10(thr), line=dict(color=cfg["figures"]["annotation_red"],
+                                                      width=1, dash="dash"), row=r, col=c)
+            for v in (-fcthr, fcthr):
+                fig.add_vline(x=v, line=dict(color=cfg["figures"]["annotation_red"],
+                                             width=1, dash="dot"), row=r, col=c)
+            fig.update_xaxes(range=[-xlim, xlim], row=r, col=c,
+                             title_text="log2 fold change" if r == len(contrasts) else None)
+            fig.update_yaxes(range=[-0.6, ymax], row=r, col=c,
+                             title_text=(f"{cn.replace('_vs_', ' vs ')}<br>q-value [−log10]"
+                                         if c == 1 else None))
+            fig.add_annotation(
+                x=0.02, y=0.98, xref=f"x{'' if r*c == 1 else (r-1)*len(strategies)+c} domain",
+                yref=f"y{'' if r*c == 1 else (r-1)*len(strategies)+c} domain",
+                text=f"<b>{int(sum(s_.sum() for _, s_, _ in p['classes'][1:]))}</b> significant"
+                     f"<br>{len(fc)} tested",
+                showarrow=False, align="left", xanchor="left", yanchor="top",
+                font=dict(size=10), bgcolor="rgba(255,255,255,0.85)")
+
+    fig.update_layout(
+        template="simple_white", width=1500, height=1150,
+        margin=dict(l=90, r=230, t=90, b=70),
+        font=dict(family="Arial, Helvetica, Liberation Sans, sans-serif", size=12),
+        hoverlabel=dict(font_size=12, align="left"),
+        legend=dict(groupclick="toggleitem", tracegroupgap=14, itemsizing="constant"),
+        title=dict(text="S5 &middot; contrast-specific filtering of the published "
+                        "ProteoFlux results (Analysis A) &mdash; interactive companion",
+                   x=0.01, xanchor="left", font=dict(size=15)),
+    )
+    for a in fig.layout.annotations:
+        if a.text in [CONTRAST_LABEL[s] for s in strategies]:
+            a.font.size = 13
+    return fig
+
+
+def s5_interactive(cfg, out, long, master, pfx):
+    """Write the self-contained HTML companion to S5."""
+    fig = s5_interactive_figure(cfg, long, master, pfx)
+    path = out / "S5_filtered_volcano_grid.html"
+    fig.write_html(str(path), include_plotlyjs=True, full_html=True,
+                   config={"displaylogo": False, "scrollZoom": True,
+                           "toImageButtonOptions": {"format": "png", "scale": 3}})
+    mb = path.stat().st_size / 1e6
+    print(f"  S5_filtered_volcano_grid.html: {mb:.1f} MB (offline, plotly.js embedded)")
+    return path

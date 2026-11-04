@@ -17,3 +17,6 @@ dependencies:
   - pyyaml
   - pytest
   - tabulate        # DataFrame.to_markdown in the reports
+  # Optional. Only the interactive companion to S5 needs it; stage 5
+  # skips that one output and says so if it is absent.
+  - plotly

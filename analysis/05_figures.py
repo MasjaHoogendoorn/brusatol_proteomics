@@ -95,6 +95,18 @@ def main(argv: list[str]) -> int:
             pd.read_csv(cdir / "analysis_a_per_protein.csv.gz",
                         dtype={"protein_id": str}), pfx)
         F.s6_refit_volcano_grid(cfg, supp_dir, supp_man, refit, pfx)
+        # interactive companion to S5: an exploration tool, not a figure of record
+        try:
+            import plotly  # noqa: F401
+        except ImportError:
+            print("plotly absent; skipping the interactive companion to S5")
+        else:
+            F.s5_interactive(
+                cfg, pfx.ensure_outdir(cfg, "figures/interactive"),
+                pd.read_csv(cdir / "analysis_a_per_protein.csv.gz",
+                            dtype={"protein_id": str}),
+                pd.read_csv(cdir / "integrated_results.csv.gz",
+                            dtype={"protein_id": str}), pfx)
     else:
         print("contrast tables absent; skipping F3/S5/S6 (run 04b_contrast_filtering.py)")
 
@@ -138,7 +150,11 @@ def main(argv: list[str]) -> int:
               "and what both do to the reported result (F3). Each carries a declarative "
               "headline; `tests/test_figures.py` checks each headline against the tables "
               "it is drawn from. The exhaustive 3x4 volcano grids are supplementary "
-              "(`S5`, `S6`): they are the evidence behind F3, not separate arguments.\n",
+              "(`S5`, `S6`): they are the evidence behind F3, not separate arguments.\n"
+              "`figures/interactive/S5_filtered_volcano_grid.html` is a hover-enabled "
+              "companion to S5, built from the same table and the same thresholds. It "
+              "is an exploration tool, not a figure of record: the static S5 is what a "
+              "thesis or a paper takes.\n",
               "| Figure | Caption |", "|---|---|"]
         for name, cap in filt_man:
             L.append(f"| `{name}` | {cap} |")

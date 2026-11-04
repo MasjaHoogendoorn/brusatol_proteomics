@@ -222,3 +222,92 @@ def test_f3_headline_filtering_not_the_correction_removes_the_hits(cfg):
             f"{cn}: BH recorrection ({recorrected}) removes more than filtering "
             f"({removed}), so the headline is wrong")
         assert int(row.gained_by_smaller_universe) == 0
+
+
+# --------------------------------------------------------------------------- #
+# the interactive companion must agree with the static S5 and with the tables
+# --------------------------------------------------------------------------- #
+STRATEGY_ORDER = ["original", "coverage", "biology", "combined"]
+
+
+@pytest.fixture(scope="session")
+def interactive(cfg):
+    pytest.importorskip("plotly")
+    d = cfg["output_dir"] / "filtering" / "contrast"
+    if not (d / "analysis_a_per_protein.csv.gz").exists():
+        pytest.skip("contrast tables not built")
+    return F.s5_interactive_figure(
+        cfg,
+        pd.read_csv(d / "analysis_a_per_protein.csv.gz", dtype={"protein_id": str}),
+        pd.read_csv(d / "integrated_results.csv.gz", dtype={"protein_id": str}),
+        pfx)
+
+
+def _panel_traces(fig, r, c, ncol=4):
+    axis = "x" + ("" if (r == 0 and c == 0) else str(r * ncol + c + 1))
+    return [t for t in fig.data if t.xaxis == axis]
+
+
+def test_interactive_panels_hold_exactly_the_tested_proteins(cfg, interactive):
+    tab = pd.read_csv(cfg["output_dir"] / "filtering" / "contrast"
+                      / "analysis_a_by_strategy.csv")
+    for r, cn in enumerate(cfg["contrasts"]):
+        for c, s in enumerate(STRATEGY_ORDER):
+            tr = _panel_traces(interactive, r, c)
+            row = tab[(tab.contrast == cn) & (tab.strategy == s)].iloc[0]
+            assert sum(len(t.x) for t in tr) == int(row.testing_universe), f"{cn}/{s}"
+            sig = sum(len(t.x) for t in tr if not t.name.startswith("not"))
+            assert sig == int(row.significant_q_and_fc), f"{cn}/{s}"
+
+
+def test_interactive_uses_the_same_colour_rule_as_the_static_figure(cfg, interactive):
+    cc = cfg["figures"]["condition_colors"]
+    for r, cn in enumerate(cfg["contrasts"]):
+        up, down = pfx.contrast_conditions(cn)
+        for c in range(len(STRATEGY_ORDER)):
+            for t in _panel_traces(interactive, r, c):
+                if t.name.startswith("not"):
+                    continue
+                cond = t.name.replace("higher in ", "")
+                assert t.marker.color == cc[cond]
+                x = np.asarray(t.x, dtype=float)
+                assert (x > 0).all() if cond == up else (x < 0).all()
+
+
+def test_interactive_shares_axis_limits_within_each_row(cfg, interactive):
+    for r in range(len(cfg["contrasts"])):
+        xr, yr = set(), set()
+        for c in range(len(STRATEGY_ORDER)):
+            k = "" if (r == 0 and c == 0) else str(r * 4 + c + 1)
+            xr.add(tuple(interactive.layout[f"xaxis{k}"].range))
+            yr.add(tuple(interactive.layout[f"yaxis{k}"].range))
+        assert len(xr) == 1 and len(yr) == 1, f"row {r} axes differ between panels"
+
+
+def test_interactive_hover_metadata_matches_the_master_table(cfg, interactive):
+    m = pd.read_csv(cfg["output_dir"] / "filtering" / "contrast"
+                    / "integrated_results.csv.gz",
+                    dtype={"protein_id": str}).set_index("protein_id")
+    seen = set()
+    for t in interactive.data:
+        if t.customdata is None:
+            continue
+        cd = np.asarray(t.customdata)
+        for k in range(0, len(cd), 37):          # every 37th point, ~1000 checks
+            pid = cd[k][0]
+            seen.add(pid)
+            assert str(cd[k][1]) == str(m.loc[pid, "gene_names"])
+            for j, c in zip((3, 4, 5), cfg["conditions"] and ["WT", "A", "B"]):
+                assert int(cd[k][j]) == int(m.loc[pid, f"observed_{c}"])
+            flagged = str(cd[k][8]) == "biologically excluded"
+            assert flagged == bool(m.loc[pid, "biologically_excluded"])
+    assert len(seen) > 500, "hover spot-check covered too few proteins"
+
+
+def test_interactive_is_written_beside_the_static_figure(cfg):
+    pytest.importorskip("plotly")
+    p = cfg["output_dir"] / "figures" / "interactive" / "S5_filtered_volcano_grid.html"
+    if not p.exists():
+        pytest.skip("interactive companion not built")
+    head = p.read_text(errors="ignore")[:400000]
+    assert "plotly" in head.lower(), "plotly.js is not embedded; the file needs a network"

@@ -47,7 +47,7 @@ PRODA_LOO=1 ./run.sh            # tests, then every stage (~20 min, mostly proDA
 On SciCore: `sbatch analysis/submit_hpc.sbatch`. Point it at a different dataset by
 editing `analysis/config.yaml`, or pass another config: `./run.sh my_config.yaml`.
 
-Tests alone: `python -m pytest tests -q` (104 checks on data alignment, scientific
+Tests alone: `python -m pytest tests -q` (109 checks on data alignment, scientific
 calculations, filter matching, normalisation offsets, plotting categories and the PRONE
 export).
 
@@ -74,6 +74,11 @@ and 600-dpi PNG with editable text. Captions are in `results/figures/FIGURES.md`
 
 `S1_correlation`, `S2_detection`, `S3_normalisation`, `S4_significance_vs_evidence`,
 `S5_filtered_volcano_grid`, `S6_refit_volcano_grid`.
+
+`S5` also has a hover-enabled companion at `results/figures/interactive/S5_filtered_volcano_grid.html` — one
+self-contained 10 MB file, no network needed. Hovering a point gives the protein and gene,
+its description, the observed counts in WT/A/B, the fold change, both q-values and whether
+the biological exclusion list matched it. It is for exploration; the static S5 is the figure of record.
 Each supports a claim made in the main set rather than making one of its own.
 
 **Filtering — stages 4 and 4b, in the order a reader needs them**
