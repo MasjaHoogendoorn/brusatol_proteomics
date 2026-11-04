@@ -93,8 +93,8 @@ def main(argv: list[str]) -> int:
         F.s5_filtered_volcano_grid(
             cfg, supp_dir, supp_man,
             pd.read_csv(cdir / "analysis_a_per_protein.csv.gz",
-                        dtype={"protein_id": str}))
-        F.s6_refit_volcano_grid(cfg, supp_dir, supp_man, refit)
+                        dtype={"protein_id": str}), pfx)
+        F.s6_refit_volcano_grid(cfg, supp_dir, supp_man, refit, pfx)
     else:
         print("contrast tables absent; skipping F3/S5/S6 (run 04b_contrast_filtering.py)")
 
