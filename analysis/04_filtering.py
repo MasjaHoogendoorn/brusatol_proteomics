@@ -33,19 +33,6 @@ warnings.simplefilter("ignore", RuntimeWarning)
 STRATEGIES = ["original", "coverage", "biology", "combined"]
 
 
-def bh(p):
-    p = np.asarray(p, float)
-    ok = np.isfinite(p)
-    q = np.full(p.shape, np.nan)
-    v = p[ok]
-    n = v.size
-    o = np.argsort(v)
-    adj = np.empty(n)
-    adj[o] = np.minimum.accumulate((v[o] * n / np.arange(1, n + 1))[::-1])[::-1]
-    q[ok] = np.clip(adj, 0, 1)
-    return q
-
-
 def main(argv: list[str]) -> int:
     cfg = pfx.load_config(argv[0] if argv else None)
     out = pfx.ensure_outdir(cfg, "filtering")
@@ -251,7 +238,7 @@ def main(argv: list[str]) -> int:
         for s in STRATEGIES:
             keep = masks[s]
             q_kept = np.full(a.n_vars, np.nan)
-            q_kept[keep] = bh(p[keep])          # BH re-applied within this universe
+            q_kept[keep] = pfx.bh(p[keep])          # BH re-applied within this universe
             de_rows.append({
                 "contrast": cn, "strategy": s, "testing_universe": int(keep.sum()),
                 "significant_original_q": int((sub.significant.to_numpy() & keep).sum()),

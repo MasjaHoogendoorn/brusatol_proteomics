@@ -1221,3 +1221,124 @@ def f3_filtering_volcano(cfg, out, man, de_long):
          "original coordinates. Fold changes are ProteoFlux's own throughout and are not "
          "recalculated; `lc_conmed` imputation and the limma fit were **not** rerun, so "
          "this is a filtering comparison, not a reanalysis.", man)
+
+
+# --------------------------------------------------------------------------- #
+# Contrast-specific filtering (stage 4b)                                       #
+# --------------------------------------------------------------------------- #
+CONTRAST_LABEL = {"original": "Original",
+                  "coverage": "Contrast-specific $\\geq$3/5",
+                  "biology": "Biological exclusions",
+                  "combined": "Combined"}
+
+
+def _volcano_grid(cfg, long, *, q_col, show_removed, col_labels, footer,
+                  strategies=("original", "coverage", "biology", "combined")):
+    """3 contrasts x 4 strategies of volcanoes sharing one set of rules.
+
+    Every panel in a row uses the same axis limits, taken from the widest
+    strategy so nothing is clipped. Only `q_col` is drawn as significance, so a
+    single figure never mixes two statistical models.
+    """
+    red = cfg["figures"]["annotation_red"]
+    thr = float(cfg["qvalue_threshold"])
+    contrasts = cfg["contrasts"]
+    fig, axes = plt.subplots(len(contrasts), len(strategies),
+                             figsize=(fw(cfg), 150 * MM))
+    for r, cn in enumerate(contrasts):
+        rows = long[long.contrast == cn]
+        x = rows.log2fc.to_numpy(dtype=float)
+        y = -np.log10(np.clip(rows[q_col].to_numpy(dtype=float), 1e-300, None))
+        if show_removed:
+            y = np.concatenate([y, -np.log10(np.clip(
+                rows.q_original.to_numpy(dtype=float), 1e-300, None))])
+            x = np.concatenate([x, x])
+        xlim = np.ceil(np.nanmax(np.abs(x)) * 2) / 2
+        ymax = np.ceil(np.nanmax(y[np.isfinite(y)])) + 0.5
+        for c, s in enumerate(strategies):
+            ax = axes[r, c]
+            t = rows[rows.strategy == s]
+            keep = (t.retained.to_numpy().astype(bool) if "retained" in t
+                    else np.ones(len(t), bool))
+            q = t[q_col].to_numpy(dtype=float)
+            yy = -np.log10(np.clip(q, 1e-300, None))
+            if show_removed and (~keep).any():
+                y0 = -np.log10(np.clip(t.q_original.to_numpy(dtype=float), 1e-300, None))
+                ax.plot(t.log2fc.to_numpy()[~keep], y0[~keep], ls="none", marker="o",
+                        ms=1.4, mfc="#D9D9D9", mec="none", alpha=0.8, zorder=1,
+                        rasterized=True)
+            ax.plot(t.log2fc.to_numpy()[keep], yy[keep], ls="none", marker="o", ms=1.8,
+                    mfc="black", mec="none", alpha=0.75, zorder=3, rasterized=True)
+            ax.axhline(-np.log10(thr), color=red, lw=0.6, ls=(0, (3, 2)), zorder=2)
+            ax.set_xlim(-xlim, xlim)
+            ax.set_ylim(-0.6, ymax)
+            bb = dict(facecolor="white", edgecolor="none", pad=0.8, alpha=0.85)
+            ax.text(0.03, 0.975, f"{int(np.nansum(q < thr))}", transform=ax.transAxes,
+                    va="top", fontsize=6.5, fontweight="bold", bbox=bb, zorder=5)
+            ax.text(0.03, 0.885, f"of {int(keep.sum())}", transform=ax.transAxes,
+                    va="top", fontsize=5.6, color="#5A5A5A", bbox=bb, zorder=5)
+            if r == 0:
+                ax.set_title(col_labels[s], fontsize=7, loc="center", pad=6)
+            if c == 0:
+                ax.set_ylabel(f"{cn.replace('_vs_', ' vs ')}\nq-value [$-$log10]",
+                              fontsize=7)
+            else:
+                ax.set_yticklabels([])
+            if r == len(contrasts) - 1:
+                ax.set_xlabel("log2 fold change", fontsize=7, labelpad=2)
+            minor_x(ax); minor_y(ax)
+    for ax, letter in zip(axes[:, 0], "ABC"):
+        panel(ax, letter, (-0.46, 1.10))
+    fig.text(0.115, 0.010, footer, fontsize=6.0, color="#5A5A5A", ha="left",
+             va="bottom", linespacing=1.5)
+    fig.subplots_adjust(left=0.115, right=0.985, top=0.95, bottom=0.125,
+                        wspace=0.18, hspace=0.30)
+    return fig
+
+
+def f4_contrast_volcano(cfg, out, man, long):
+    """Q: which published results survive contrast-specific coverage?"""
+    fig = _volcano_grid(
+        cfg, long, q_col="q_recomputed", show_removed=True,
+        col_labels=CONTRAST_LABEL,
+        footer="Analysis A - ProteoFlux's own model. Fold changes and p-values are "
+               "unchanged; only BH is re-applied within each testing universe.\n"
+               "Black: retained.   Grey: removed by the filter, at their original "
+               "coordinates.   Bold: proteins at q < 0.05, of the number tested.")
+    save(fig, out, "F4_contrast_filtering_volcano", cfg,
+         "**Contrast-specific filtering applied to the shipped ProteoFlux results "
+         "(Analysis A).** Rows are contrasts, columns filtering strategies. A protein "
+         "is eligible for a contrast when it has at least three observed values in "
+         "each of that contrast's two conditions; the third condition is not "
+         "consulted. Black points are retained proteins with Benjamini-Hochberg "
+         "re-applied to their original p-values within that strategy's testing "
+         "universe. Grey points were removed by the filter and are drawn at their "
+         "original coordinates. The model, the fold changes and the p-values are "
+         "ProteoFlux's own and are **not** recomputed, so this panel shows which "
+         "published results meet the new coverage requirement, not what a filtered "
+         "analysis would conclude - for that, see F5.", man)
+
+
+def f5_refit_volcano(cfg, out, man, refit):
+    """Q: what survives when the analysis itself is redone after filtering?"""
+    long = refit.rename(columns={"log2fc_refit": "log2fc", "q_refit": "q"})
+    fig = _volcano_grid(
+        cfg, long, q_col="q", show_removed=False, col_labels=CONTRAST_LABEL,
+        footer="Analysis B - refit. Normalisation, lc_conmed imputation and limma "
+               "were redone on each contrast's own two conditions (10 runs, residual "
+               "df 8)\nusing ProteoFlux v1.10.4's own code. All four columns are "
+               "refits, so they differ only in the protein set.   Bold: proteins at "
+               "q < 0.05, of the number tested.")
+    save(fig, out, "F5_refit_volcano", cfg,
+         "**Differential abundance refitted after contrast-specific filtering "
+         "(Analysis B).** For every panel the pipeline was rerun from log2 "
+         "intensities: median equalisation, `lc_conmed` imputation and the limma "
+         "eBayes fit, restricted to the contrast's two conditions and to the protein "
+         "set named by the column. The implementation is ProteoFlux v1.10.4's own "
+         "code; refitting the shipped configuration unchanged reproduces its "
+         "statistics to within float32 storage precision, so differences here are "
+         "caused by the filtering and by the pairwise design, not by the "
+         "reimplementation. The `Original` column applies no protein filter and is "
+         "therefore the control for the pairwise design: the step from it to "
+         "`Contrast-specific` is the filtering effect alone. No panel mixes two "
+         "models.", man)

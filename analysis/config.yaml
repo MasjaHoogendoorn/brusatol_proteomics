@@ -47,6 +47,15 @@ filtering:
   # text is recorded per protein so every exclusion is auditable.
   biological_match_field: PROTEIN_DESCRIPTIONS
 
+# Stage 4b, Analysis B. The refit reruns ProteoFlux's own normalisation,
+# lc_conmed imputation and limma on a filtered protein set, so it needs an
+# interpreter that can import proteoflux v1.10.4 and inmoose. Leave these empty
+# and set PROTEOFLUX_PY / PROTEOFLUX_SRC instead if the paths differ per
+# machine; when neither is available the stage still produces Analysis A.
+refit:
+  python: ""
+  source: ""
+
 figures:
   formats: [pdf, svg, png]
   png_dpi: 600

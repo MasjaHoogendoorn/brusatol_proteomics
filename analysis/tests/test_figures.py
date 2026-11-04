@@ -18,7 +18,8 @@ MAIN = ["M1_missingness", "M2_preprocessing", "M3_pca", "M4_volcano",
 SUPP = ["S1_correlation", "S2_detection", "S3_normalisation",
         "S4_significance_vs_evidence"]
 FILT = ["F1_filtering_normalisation", "F2_missingness_abundance",
-        "F3_filtering_volcano"]
+        "F3_filtering_volcano", "F4_contrast_filtering_volcano",
+        "F5_refit_volcano"]
 SUBDIR = {**{s: "main" for s in MAIN},
           **{s: "supplementary" for s in SUPP},
           **{s: "filtering" for s in FILT}}

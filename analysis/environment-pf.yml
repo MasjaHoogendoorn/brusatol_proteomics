@@ -1,0 +1,42 @@
+# Environment for stage 4b's Analysis B (pf_refit.py).
+#
+# The refit does not re-implement ProteoFlux: it imports ProteoFlux v1.10.4's
+# own imputer and BH helper and uses the same inmoose limma calls. Two pieces
+# are therefore needed, and both are pinned.
+#
+#   1. this environment
+#        mamba env create -f environment-pf.yml -n proteoflux-pf
+#
+#   2. the ProteoFlux source, at the tag that produced the data
+#        git clone --branch v1.10.4 --depth 1 \
+#          https://github.com/Afanc/proteoflux.git ~/opt/proteoflux-v1.10.4
+#        # commit 7853d7d185b5cc523e983a6d93fd2f577b7e8086
+#
+# then point the stage at both:
+#   export PROTEOFLUX_PY=$HOME/miniforge3/envs/proteoflux-pf/bin/python
+#   export PROTEOFLUX_SRC=$HOME/opt/proteoflux-v1.10.4
+#
+# Installing proteoflux as a package instead of a checkout also works; the
+# checkout is used here only because it needs no network at run time.
+#
+# Versions are those under which the control refit was verified to reproduce
+# the shipped statistics to float32 precision (results/filtering/refit/refit_meta.json
+# records the versions actually used for any given run).
+name: proteoflux-pf
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy=2.5
+  - pandas=3.1
+  - scipy=1.18
+  - scikit-learn=1.9
+  - statsmodels=0.15
+  - patsy=1.0
+  - anndata=0.13
+  - h5py
+  - pyyaml
+  - openpyxl
+  - pip
+  - pip:
+      - inmoose==0.9.1

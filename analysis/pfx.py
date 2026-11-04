@@ -521,3 +521,71 @@ def median_normalisation_offsets(adata: ad.AnnData,
         warnings.simplefilter("ignore", RuntimeWarning)
         med = np.nanmedian(ln, axis=1)
     return float(np.mean(med)) - med
+
+
+# --------------------------------------------------------------------------- #
+# Contrast-specific filtering                                                  #
+#                                                                              #
+# The global filter asks for coverage in all three conditions at once, which   #
+# drops a protein from B vs WT because it is missing in A. A contrast only     #
+# involves two conditions, so only those two should decide eligibility.        #
+# --------------------------------------------------------------------------- #
+def contrast_conditions(contrast: str) -> tuple[str, str]:
+    """'A_vs_WT' -> ('A', 'WT'). The first is the numerator of the fold change."""
+    if "_vs_" not in contrast:
+        raise ValueError(f"contrast {contrast!r} is not '<A>_vs_<B>'")
+    a, b = contrast.split("_vs_", 1)
+    return a, b
+
+
+def contrast_coverage_mask(adata: ad.AnnData, cfg: dict, contrast: str,
+                           obs: pd.DataFrame | None = None) -> np.ndarray:
+    """Keep-mask for one contrast: >= k observed values in EACH of its two
+    conditions, counted on raw (pre-imputation) intensities. The third
+    condition is not consulted."""
+    k = int(cfg["filtering"]["min_observed_per_condition"])
+    a, b = contrast_conditions(contrast)
+    if obs is None:
+        obs = observed_counts(adata, cfg["conditions"])
+    for c in (a, b):
+        if c not in obs.columns:
+            raise ValueError(f"condition {c!r} of contrast {contrast!r} is not in the data")
+    return ((obs[a] >= k) & (obs[b] >= k)).to_numpy()
+
+
+def contrast_filter_sets(adata: ad.AnnData, cfg: dict,
+                         matches: pd.DataFrame | None = None,
+                         ) -> dict[str, dict[str, np.ndarray]]:
+    """{contrast: {strategy: keep-mask}} for the four strategies.
+
+    'coverage' is contrast-specific; 'biology' is the same protein list for
+    every contrast, so any difference between contrasts under 'biology' comes
+    from the data and not from the rule.
+    """
+    obs = observed_counts(adata, cfg["conditions"])
+    bio = biological_mask(adata, cfg, matches)
+    out = {}
+    for cn in cfg["contrasts"]:
+        cov = contrast_coverage_mask(adata, cfg, cn, obs)
+        out[cn] = {
+            "original": np.ones(adata.n_vars, dtype=bool),
+            "coverage": cov,
+            "biology": bio,
+            "combined": cov & bio,
+        }
+    return out
+
+
+def bh(p: np.ndarray) -> np.ndarray:
+    """Benjamini-Hochberg over the finite p-values given. The caller decides the
+    testing universe by choosing what to pass in; NaNs stay NaN."""
+    p = np.asarray(p, float)
+    ok = np.isfinite(p)
+    q = np.full(p.shape, np.nan)
+    v = p[ok]
+    n = v.size
+    o = np.argsort(v)
+    adj = np.empty(n)
+    adj[o] = np.minimum.accumulate((v[o] * n / np.arange(1, n + 1))[::-1])[::-1]
+    q[ok] = np.clip(adj, 0, 1)
+    return q
