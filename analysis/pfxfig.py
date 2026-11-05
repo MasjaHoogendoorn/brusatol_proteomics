@@ -1053,6 +1053,16 @@ CONTRAST_LABEL = {"original": "Original",
                   "combined": "Combined"}
 
 
+def plain_label(text):
+    """A matplotlib label rendered for somewhere that is not matplotlib.
+
+    These labels carry mathtext for the PDF. Plotly has no mathtext, so it
+    prints "$\\geq$3/5" literally; HTML and spreadsheets need the character.
+    """
+    return (text.replace("$\\geq$", "\u2265").replace("$\\leq$", "\u2264")
+                .replace("$-$", "\u2212").replace("$\\times$", "\u00d7"))
+
+
 def _volcano_grid(cfg, long, *, q_col, col_labels, footer, pfx,
                   strategies=("original", "coverage", "biology", "combined")):
     """3 contrasts x 4 strategies of volcanoes sharing one set of rules.
@@ -1662,6 +1672,12 @@ def s5_interactive_figure(cfg, long, master, pfx, q_col="q_original",
     from plotly.subplots import make_subplots
     import plotly.graph_objects as go
 
+    # go.Scatter, never go.Scattergl. Scattergl needs WebGL, and a browser
+    # without it - a remote session with no GL, a VM, a locked-down install -
+    # renders the whole page as "WebGL is not supported by your browser"
+    # instead of the figure. SVG markers are slower to draw and make a larger
+    # file, but the page works everywhere, which matters more for something
+    # meant to be opened by whoever is sent the link.
     thr = float(cfg["qvalue_threshold"])
     fcthr = float(cfg.get("log2fc_threshold", 1.0))
     contrasts = cfg["contrasts"]
@@ -1669,7 +1685,8 @@ def s5_interactive_figure(cfg, long, master, pfx, q_col="q_original",
     desc = meta["description"].astype(str).str.slice(0, 80) if "description" in meta else None
 
     panels = _interactive_rows(cfg, long, pfx, q_col)
-    titles = [CONTRAST_LABEL[s] for s in strategies] + [""] * (len(contrasts) - 1) * len(strategies)
+    titles = ([plain_label(CONTRAST_LABEL[s]) for s in strategies]
+              + [""] * (len(contrasts) - 1) * len(strategies))
     fig = make_subplots(rows=len(contrasts), cols=len(strategies),
                         subplot_titles=titles, horizontal_spacing=0.035,
                         vertical_spacing=0.085)
@@ -1698,7 +1715,7 @@ def s5_interactive_figure(cfg, long, master, pfx, q_col="q_original",
             for name, sel, colour in p["classes"]:
                 if not sel.any():
                     continue
-                fig.add_trace(go.Scattergl(
+                fig.add_trace(go.Scatter(
                     x=fc[sel], y=-np.log10(np.clip(q[sel], 1e-300, None)),
                     mode="markers", name=name,
                     legendgroup=f"{cn}|{name}", legendgrouptitle_text=
@@ -1752,7 +1769,7 @@ def s5_interactive_figure(cfg, long, master, pfx, q_col="q_original",
                    x=0.01, xanchor="left", font=dict(size=15)),
     )
     for a in fig.layout.annotations:
-        if a.text in [CONTRAST_LABEL[s] for s in strategies]:
+        if a.text in [plain_label(CONTRAST_LABEL[s]) for s in strategies]:
             a.font.size = 13
     return fig
 
@@ -2083,7 +2100,7 @@ def _tbt_scatter_fig(cfg, integrated, pairs, pfx22):
         for ev in EV_ORDER:
             s = t[t.evidence == ev]
             colour = EV_STYLE[ev][0]
-            fig.add_trace(go.Scattergl(
+            fig.add_trace(go.Scatter(
                 x=s[f"log2fc_{x}"], y=s[f"log2fc_{y}"], mode="markers",
                 name=ev.replace(">=", "≥"), legendgroup=ev,
                 showlegend=(i == 1),
@@ -2100,7 +2117,7 @@ def _tbt_scatter_fig(cfg, integrated, pairs, pfx22):
                                "observed WT %{customdata[4]}/5 A %{customdata[5]}/5 "
                                "B %{customdata[6]}/5<extra></extra>")),
                 row=1, col=i)
-        fig.add_trace(go.Scattergl(x=[-lim, lim], y=[-lim, lim], mode="lines",
+        fig.add_trace(go.Scatter(x=[-lim, lim], y=[-lim, lim], mode="lines",
                                    line=dict(color="#B02418", width=1, dash="dash"),
                                    showlegend=False, hoverinfo="skip"), row=1, col=i)
         fig.update_xaxes(range=[-lim, lim],
@@ -2919,6 +2936,30 @@ def cmp_hovertemplate(k, cn):
 CMP_CONTROLS_JS = """
 <script>
 (function () {
+  // Plotly.newPlot populates gd.data asynchronously, so this script cannot
+  // read it the moment it parses. Wait for the plot, then wire the controls.
+  // Restyling from an empty gd.data would blank the figure, so the wait is
+  // not optional - it is what keeps the controls from destroying the plot.
+  var tries = 0;
+  function ready() {
+    var g = document.getElementById('cmpplot');
+    return g && g.data && g.data.length &&
+           g.data.some(function (t) { return t.x && t.x.length; });
+  }
+  function boot() {
+    if (!ready()) {
+      if (++tries > 200) { return; }           // ~10 s, then give up quietly
+      return setTimeout(boot, 50);
+    }
+    init();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+
+  function init() {
   var gd = document.getElementById('cmpplot');
   // a trace with no points can arrive without customdata; guard every access
   var ORIG = gd.data.map(function (t) {
@@ -2926,6 +2967,7 @@ CMP_CONTROLS_JS = """
     return {x: Array.from(t.x || []), y: Array.from(t.y || []),
             cd: Array.prototype.map.call(cd, function (r) { return r.slice(); })};
   });
+
   var I = {nmeth: __NMETH__, goodcov: __GOODCOV__, id: 0, gene: 1};
   function apply() {
     var sigOnly   = document.getElementById('f-sig').checked;
@@ -2964,7 +3006,7 @@ CMP_CONTROLS_JS = """
     document.getElementById('f-search').value = '';
     apply();
   });
-  apply();
+  }
 })();
 </script>
 """
@@ -2976,7 +3018,7 @@ CMP_CONTROLS_HTML = """
   <label><input type="checkbox" id="f-cov"> sufficient coverage only</label>
   <input type="text" id="f-search" placeholder="search protein or gene…">
   <button id="f-reset" type="button">reset</button>
-  <span id="f-count"></span>
+  <span id="f-count">__NPOINTS__ points shown</span>
 </div>
 """
 
@@ -3013,15 +3055,21 @@ def method_comparison_interactive(cfg, out, long, cn, pfx):
     s = cmp_slice(long, cn)
     cd_all = cmp_customdata(s, cfg)
 
-    fig = make_subplots(rows=1, cols=len(CMP_METHODS),
-                        subplot_titles=[CMP_LABEL[k] for k in CMP_METHODS],
-                        horizontal_spacing=0.045)
-    xs, ys = [], []
+    # the count line is part of the subplot title, not a separate annotation:
+    # a free annotation at the same paper y overprinted the title
+    xs, ys, titles = [], [], []
     for k in CMP_METHODS:
         est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        q_k = s[f"q_{k}"].to_numpy(dtype=float)[est]
         xs.append(s[f"log2fc_{k}"].to_numpy(dtype=float)[est])
-        ys.append(-np.log10(np.clip(
-            s[f"q_{k}"].to_numpy(dtype=float)[est], 1e-300, None)))
+        ys.append(-np.log10(np.clip(q_k, 1e-300, None)))
+        sub = f"n = {int(est.sum())} tested · {int((q_k < thr).sum())} significant"
+        if int((~est).sum()):
+            sub += f" · {int((~est).sum())} not estimable"
+        titles.append(f"{CMP_LABEL[k]}<br>"
+                      f"<span style='font-size:11px;color:#5A5A5A'>{sub}</span>")
+    fig = make_subplots(rows=1, cols=len(CMP_METHODS), subplot_titles=titles,
+                        horizontal_spacing=0.045)
     lo = min(np.nanmin(x) for x in xs); hi = max(np.nanmax(x) for x in xs)
     pad = 0.04 * (hi - lo)
     xlim = [lo - pad, hi + pad]
@@ -3038,7 +3086,7 @@ def method_comparison_interactive(cfg, out, long, cn, pfx):
                   (f"higher in {down}", hit & (fc < 0), cc[down], 5.4),
                   (f"higher in {up}", hit & (fc > 0), cc[up], 5.4)]
         for name, sel, colour, size in groups:
-            fig.add_trace(go.Scattergl(
+            fig.add_trace(go.Scatter(
                 x=fc[sel], y=y[sel], mode="markers",
                 name=name, legendgroup=name, showlegend=(c == 1),
                 marker=dict(color=colour, size=size, line=dict(width=0),
@@ -3051,17 +3099,9 @@ def method_comparison_interactive(cfg, out, long, cn, pfx):
         fig.update_xaxes(range=xlim, title_text="log2 fold change", row=1, col=c)
         fig.update_yaxes(range=ylim, row=1, col=c,
                          title_text="q-value [−log10]" if c == 1 else None)
-        n_missing = int((~est).sum())
-        sub = f"n = {int(est.sum())} tested · {int(hit.sum())} significant"
-        if n_missing:
-            sub += f" · {n_missing} not estimable"
-        fig.add_annotation(x=0.5, y=1.045, xref=f"x{'' if c == 1 else c} domain",
-                           yref="paper", text=sub, showarrow=False,
-                           font=dict(size=11, color="#5A5A5A"))
-
     fig.update_layout(
         template="simple_white", width=1560, height=620,
-        margin=dict(l=80, r=200, t=80, b=70),
+        margin=dict(l=80, r=200, t=110, b=70),
         font=dict(family="Arial, Helvetica, Liberation Sans, sans-serif", size=12),
         hoverlabel=dict(font_size=11, align="left", bgcolor="white"),
         legend=dict(itemsizing="constant", tracegroupgap=8),
@@ -3070,8 +3110,9 @@ def method_comparison_interactive(cfg, out, long, cn, pfx):
                    x=0.012, xanchor="left", font=dict(size=15)),
     )
     for a in fig.layout.annotations:
-        if a.text in [CMP_LABEL[k] for k in CMP_METHODS]:
+        if a.text in titles:
             a.font.size = 14
+            a.yanchor = "bottom"
 
     body = fig.to_html(include_plotlyjs=True, full_html=False, div_id="cmpplot",
                        config={"displaylogo": False, "scrollZoom": True,
@@ -3083,6 +3124,7 @@ def method_comparison_interactive(cfg, out, long, cn, pfx):
             f"<title>{cn.replace('_vs_', ' vs ')} method comparison</title>"
             f"{CMP_CSS}</head><body>"
             + CMP_CONTROLS_HTML.replace("__THR__", f"{thr:g}")
+                                .replace("__NPOINTS__", f"{sum(len(x) for x in xs):,}")
             + body + js + "</body></html>")
     path = out / f"biozentrum_normalization_proda_comparison_{cn}.html"
     if write_html_guarded(path, html):

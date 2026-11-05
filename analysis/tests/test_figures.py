@@ -439,3 +439,72 @@ def test_biozentrum_workbook_matches_the_figure_point_for_point(cfg):
             row = summary[(summary.contrast == name) & (summary.panel == lab)].iloc[0]
             assert int(row["proteins drawn"]) == int(shown.sum())
             assert int(row["significant"]) == int(sig.sum())
+
+
+# --------------------------------------------------------------------------- #
+# every interactive page must render without WebGL
+# --------------------------------------------------------------------------- #
+def test_no_interactive_page_requires_webgl():
+    """Scattergl needs WebGL; a browser without it renders the WHOLE page as
+    "WebGL is not supported by your browser" instead of the figure. Every page
+    here is meant to be opened by whoever it is sent to, so none may use it."""
+    src = (Path(__file__).resolve().parents[1] / "pfxfig.py").read_text()
+    assert "go.Scattergl(" not in src, "a figure was built with Scattergl again"
+
+
+def test_built_figures_contain_no_webgl_traces(cfg):
+    """Checked on the figure objects, not the HTML.
+
+    Grepping the page for "scattergl" is useless: plotly.js declares a default
+    for every trace type in the embedded `simple_white` template, so the word
+    is in every file whatever the traces are. Only trace.type is the answer.
+    """
+    pytest.importorskip("plotly")
+    d = cfg["output_dir"] / "filtering" / "contrast"
+    if not (d / "analysis_a_per_protein.csv.gz").exists():
+        pytest.skip("contrast tables not built")
+    long = pd.read_csv(d / "analysis_a_per_protein.csv.gz", dtype={"protein_id": str})
+    master = pd.read_csv(d / "integrated_results.csv.gz", dtype={"protein_id": str})
+    figs = [F.s5_interactive_figure(cfg, long, master, pfx, q_col="q_original",
+                                    published_only=True)]
+    tbt = cfg["output_dir"] / "two_by_two" / "integrated_per_protein.csv.gz"
+    if tbt.exists():
+        lg = pd.read_csv(tbt, dtype={"protein_id": str})
+        for cn in cfg["contrasts"]:
+            figs.append(F.method_comparison_interactive(
+                cfg, Path("/tmp"), lg, cn, pfx)[0])
+    for fig in figs:
+        bad = sorted({t.type for t in fig.data if t.type and "gl" in t.type})
+        assert not bad, f"WebGL trace types in a built figure: {bad}"
+
+
+def test_built_pages_are_self_contained(cfg):
+    """No network at view time: plotly.js inlined, no external script tags."""
+    figdir = cfg["output_dir"] / "figures"
+    pages = [p for p in sorted(figdir.rglob("*.html"))
+             if not p.name.endswith(".handsaved-backup.html")]
+    if not pages:
+        pytest.skip("no interactive pages built")
+    for p in pages:
+        h = p.read_text(errors="ignore")
+        assert "plotly" in h.lower(), f"{p.name}: plotly.js is not embedded"
+        assert not re.search(r'<script[^>]+src=["\']https?://', h), \
+            f"{p.name} loads a script over the network"
+
+
+def test_no_interactive_title_leaks_matplotlib_mathtext(cfg):
+    """Plotly has no mathtext: "$\\geq$3/5" would print literally."""
+    pytest.importorskip("plotly")
+    d = cfg["output_dir"] / "filtering" / "contrast"
+    if not (d / "analysis_a_per_protein.csv.gz").exists():
+        pytest.skip("contrast tables not built")
+    fig = F.s5_interactive_figure(
+        cfg, pd.read_csv(d / "analysis_a_per_protein.csv.gz", dtype={"protein_id": str}),
+        pd.read_csv(d / "integrated_results.csv.gz", dtype={"protein_id": str}),
+        pfx, q_col="q_original", published_only=True)
+    texts = [a.text for a in fig.layout.annotations if a.text]
+    texts += [ax.title.text for ax in
+              (fig.layout[k] for k in fig.layout if k.startswith(("xaxis", "yaxis")))
+              if ax.title.text]
+    bad = [t for t in texts if "$" in t]
+    assert not bad, f"mathtext in a plotly label: {bad}"

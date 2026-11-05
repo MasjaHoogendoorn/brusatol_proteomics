@@ -160,4 +160,6 @@ figures:
   # on a page you have styled yourself.
   interactive_titles:
     s5_companion: ""
-    biozentrum_volcano: ""
+    # written by hand on the page itself before this entry existed; recorded
+    # here so a rebuild keeps it instead of dropping it
+    biozentrum_volcano: "Filtering of the Biozentrum ProteoFlux Results"
