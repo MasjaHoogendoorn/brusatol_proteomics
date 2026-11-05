@@ -1146,33 +1146,45 @@ def _volcano_grid(cfg, long, *, q_col, col_labels, footer, pfx,
 
 
 def s5_filtered_volcano_grid(cfg, out, man, long, pfx):
-    """Q: which published results survive contrast-specific coverage?"""
+    """Q: which published results survive contrast-specific coverage?
+
+    DESCRIPTIVE. Every coordinate and every significance call is ProteoFlux's
+    own: `q_original`, not re-corrected. A filter changes only which proteins
+    are drawn, never a statistic. The `q_recomputed` column of the same table
+    re-applies BH inside each smaller universe; that is an exploratory
+    sensitivity check, is NOT drawn here, and is reported separately as
+    `significant_recomputed_bh`.
+    """
     fig = _volcano_grid(
-        cfg, long, q_col="q_recomputed", col_labels=CONTRAST_LABEL, pfx=pfx,
-        footer="Same model, filtered - ProteoFlux's own model. Fold changes and p-values are "
-               "unchanged; only BH is re-applied, within each panel's own testing "
-               "universe.\nEach panel contains only the proteins that universe "
-               "contains; nothing a filter removed is drawn.\nColoured: q < 0.05 and "
+        cfg, long, q_col="q_original", col_labels=CONTRAST_LABEL, pfx=pfx,
+        footer="Descriptive filtering of the delivered ProteoFlux results. Fold changes, "
+               "p-values and BH q-values are ProteoFlux's own and are NOT recomputed;\n"
+               "the filter changes only which proteins are shown. Each panel contains "
+               "only the proteins that panel's filter retains.\nColoured: q < 0.05 and "
                "|log2FC| \u2265 1, in the colour of the condition the protein is higher "
-               "in.   Grey: tested, below a threshold.")
+               "in.   Grey: retained, below a threshold.\nFor what a filtered analysis "
+               "concludes, see S6, which refits; for the BH-re-corrected sensitivity "
+               "check, see significant_recomputed_bh in analysis_a_by_strategy.csv.")
     save(fig, out, "S5_filtered_volcano_grid", cfg,
-         "**Contrast-specific filtering applied to the shipped ProteoFlux results "
-         "(same model, filtered).** Rows are contrasts, columns filtering strategies. A protein "
-         "is eligible for a contrast when it has at least three observed values in "
-         "each of that contrast's two conditions; the third condition is not "
-         "consulted. Black points are retained proteins with Benjamini-Hochberg "
-         "re-applied to their original p-values within that strategy's testing "
-         "universe. Each panel contains only the proteins that entered that analysis; "
-         "proteins the filter removed are not drawn, so no panel carries coordinates "
-         "from more than one testing universe. Coloured points clear both q < 0.05 and "
-         "|log2 fold change| $\\geq$ 1, the two dotted verticals, and take the colour of "
-         "the condition they are higher in - a positive fold change favours the first "
-         "condition named in the row. Grey points were tested and miss at least one "
-         "threshold. Each panel states both counts. The model, the fold changes and "
-         "the p-values are "
-         "ProteoFlux's own and are **not** recomputed, so this panel shows which "
-         "published results meet the new coverage requirement, not what a filtered "
-         "analysis would conclude - for that, see S6, which refits.", man)
+         "**Descriptive contrast-specific filtering of the delivered ProteoFlux "
+         "results.** Rows are contrasts, columns filtering strategies. A protein is "
+         "eligible for a contrast when it has at least three observed values in each "
+         "of that contrast's two conditions; the third condition is not consulted. "
+         "**Every statistic shown is ProteoFlux v1.10.4's own** - its log$_2$ fold "
+         "change, its p-value and its Benjamini-Hochberg q-value from the shared "
+         "three-condition fit over all 3582 protein groups. Nothing is recomputed and "
+         "no multiple-testing correction is re-applied, so the filter changes only "
+         "which proteins are shown and a point never moves between panels. Coloured "
+         "points clear both q < 0.05 and |log2 fold change| $\\geq$ 1, the two dotted "
+         "verticals, and take the colour of the condition they are higher in - a "
+         "positive fold change favours the first condition named in the row. Grey "
+         "points are retained but miss at least one threshold. Each panel states the "
+         "retained count and the significant count. This figure therefore answers "
+         "which published results meet the new coverage requirement; it does **not** "
+         "say what a filtered analysis would conclude - for that, see S6, which "
+         "refits. Re-applying BH inside each smaller testing universe is kept as an "
+         "exploratory sensitivity check in `analysis_a_by_strategy.csv` "
+         "(`significant_recomputed_bh`) and is deliberately not drawn here.", man)
 
 
 def s6_refit_volcano_grid(cfg, out, man, refit, pfx):
@@ -1447,7 +1459,9 @@ def f3_differential(cfg, out, man, counts_a, counts_b, retention, refit, evidenc
 
     # ---- A: hits at each analytical step --------------------------------- #
     ax = fig.add_subplot(gs[0, 0])
-    steps = [("Published", "A", "original"), ("Filtered\n(same model)", "A", "coverage"),
+    # track A is the DESCRIPTIVE analysis: ProteoFlux's own q-values, filtered,
+    # never re-corrected - the same definition S5 draws. Track B is the refit.
+    steps = [("Published", "A", "original"), ("Filtered\n(published q)", "A", "coverage"),
              ("Refit, no filter", "B", "original"), ("Refit + filter", "B", "coverage")]
     yy = np.arange(len(contrasts))[::-1]
     for i, cn in enumerate(contrasts):
@@ -1455,27 +1469,32 @@ def f3_differential(cfg, out, man, counts_a, counts_b, retention, refit, evidenc
         for _, which, strat in steps:
             if which == "A":
                 r = counts_a[(counts_a.contrast == cn) & (counts_a.strategy == strat)]
-                vals.append(int(r.significant_recomputed_bh.iloc[0]))
+                vals.append(int(r.significant_original_q.iloc[0]))
             else:
                 r = counts_b[(counts_b.contrast == cn) & (counts_b.strategy == strat)]
                 vals.append(int(r.significant_refit.iloc[0]))
         v = np.maximum(np.array(vals, float), 0.7)
-        ax.plot(v[:2], [yy[i]] * 2, color=ink, lw=0.8, zorder=2)
-        ax.plot(v[2:], [yy[i]] * 2, color=accent, lw=0.8, zorder=2)
-        ax.scatter(v[:2], [yy[i]] * 2, s=[16, 22], marker="o",
+        # the two tracks are offset within the row: under the descriptive
+        # definition the filtered count sits close to the published one and to
+        # the unfiltered refit, and a single baseline would overplot all three
+        ya, yb = yy[i] + 0.17, yy[i] - 0.17
+        ax.plot(v[:2], [ya] * 2, color=ink, lw=0.8, zorder=2)
+        ax.plot(v[2:], [yb] * 2, color=accent, lw=0.8, zorder=2)
+        ax.scatter(v[:2], [ya] * 2, s=[16, 22], marker="o",
                    facecolors=["none", ink], edgecolors=ink, linewidths=0.8, zorder=3)
-        ax.scatter(v[2:], [yy[i]] * 2, s=[16, 22], marker="s",
+        ax.scatter(v[2:], [yb] * 2, s=[16, 22], marker="s",
                    facecolors=["none", accent], edgecolors=accent, linewidths=0.8,
                    zorder=3)
-        for k in (1, 3):
-            ax.annotate(f"{vals[k]}", (v[k], yy[i]), xytext=(0, 7 if k == 1 else -11),
-                        textcoords="offset points", ha="center", fontsize=6.4,
-                        color=ink if k == 1 else accent, fontweight="bold")
-        ax.annotate(f"{vals[0]}", (v[0], yy[i]), xytext=(0, 7),
-                    textcoords="offset points", ha="center", fontsize=6.2, color=grey)
-        ax.annotate(f"{vals[2]}", (v[2], yy[i]), xytext=(0, -11),
-                    textcoords="offset points", ha="center", fontsize=6.2,
-                    color="#7FBFAA")
+        # the end labels sit outside their segment, the step labels above/below,
+        # so no two labels share a position however close the counts come
+        ax.annotate(f"{vals[0]}", (v[0], ya), xytext=(6, 0), textcoords="offset points",
+                    ha="left", va="center", fontsize=6.2, color=grey)
+        ax.annotate(f"{vals[1]}", (v[1], ya), xytext=(0, 6), textcoords="offset points",
+                    ha="center", fontsize=6.4, color=ink, fontweight="bold")
+        ax.annotate(f"{vals[2]}", (v[2], yb), xytext=(6, 0), textcoords="offset points",
+                    ha="left", va="center", fontsize=6.2, color="#7FBFAA")
+        ax.annotate(f"{vals[3]}", (v[3], yb), xytext=(0, -10), textcoords="offset points",
+                    ha="center", fontsize=6.4, color=accent, fontweight="bold")
     ax.set_xscale("log")
     ax.set_xlim(0.55, 2200)
     ax.set_xticks([1, 10, 100, 1000])
@@ -1484,7 +1503,7 @@ def f3_differential(cfg, out, man, counts_a, counts_b, retention, refit, evidenc
     ax.set_ylim(-0.55, len(contrasts) + 0.45)
     ax.set_xlabel("Proteins at q < 0.05")
     panel(ax, "A", (-0.27, 1.11))
-    for txt, col, mk, fy in (("published → filtered, same model", ink, "o", 0.965),
+    for txt, col, mk, fy in (("published → filtered, published q", ink, "o", 0.965),
                              ("refit without → with filter", accent, "s", 0.895)):
         ax.scatter([0.035], [fy], s=18, marker=mk, color=col, transform=ax.transAxes,
                    clip_on=False)
@@ -1551,15 +1570,17 @@ def f3_differential(cfg, out, man, counts_a, counts_b, retention, refit, evidenc
     ax.set_title("Estimates, not just hit counts", fontsize=7.5, pad=4)
     panel(ax, "C", (-0.30, 1.11))
 
-    headline(fig, "Filtering and refitting, not the multiple-testing correction, "
-                  "remove almost all of the reported differences")
+    headline(fig, "Filtering the published results removes a minority of the hits; "
+                  "refitting after filtering removes almost all of them")
     save(fig, out, "F3_differential", cfg,
          "**Consequences of the filtering and modelling choices for the reported "
          "results.** (**A**) proteins at q < 0.05 on a logarithmic axis. Circles are "
-         "ProteoFlux's own model with its original fold changes and p-values, open for "
-         "the published result over all 3582 protein groups and filled after the "
-         "contrast-specific $\\geq$3/5 filter with Benjamini-Hochberg re-applied inside "
-         "that testing universe. Squares are the refit, in which normalisation, "
+         "the descriptive analysis: ProteoFlux's own fold changes, p-values and "
+         "q-values throughout, open for the published result over all 3582 protein "
+         "groups and filled after the contrast-specific $\\geq$3/5 filter, which removes "
+         "proteins and nothing else - no statistic is recomputed and no "
+         "multiple-testing correction is re-applied, so this track is the same "
+         "definition S5 draws. Squares are the refit, in which normalisation, "
          "`lc_conmed` imputation and the limma fit were redone on the contrast's own ten "
          "runs using ProteoFlux v1.10.4's code, open without a protein filter and filled "
          "with it. The two tracks are different models and are not joined; the step "
@@ -1571,9 +1592,11 @@ def f3_differential(cfg, out, man, counts_a, counts_b, retention, refit, evidenc
          "contrast does test. (**C**) the refit also changes the estimates: the "
          "distribution over all tested proteins of the change in log$_2$ fold change "
          "between the refit without and with the filter, as median, interquartile range "
-         "and 2.5-97.5 percentiles, labelled with the median. Removing a protein, "
-         "re-correcting a q-value and refitting a model are distinct events and are "
-         "never combined in one panel.", man)
+         "and 2.5-97.5 percentiles, labelled with the median. Removing a protein and "
+         "refitting a model are distinct events and are never combined in one panel; "
+         "re-correcting a q-value inside the filtered universe is a third, exploratory "
+         "thing, kept in `analysis_a_by_strategy.csv` as "
+         "`significant_recomputed_bh` and drawn in no figure.", man)
 
 
 # --------------------------------------------------------------------------- #
@@ -1610,20 +1633,26 @@ def _interactive_rows(cfg, long, pfx, q_col):
     return out
 
 
-def _html_title(cfg, published_only):
+def _html_title(cfg, published_only, title_key=None):
     """Titles for the interactive pages are the author's, not this module's.
 
     `figures.interactive_titles` in config.yaml holds them; an entry that is
     absent or empty means no title is drawn at all, so nothing is imposed.
+    `title_key` names the entry explicitly, because both pages now draw
+    published values and so cannot be told apart by `published_only`.
     """
-    key = "biozentrum_volcano" if published_only else "s5_companion"
+    key = title_key or ("biozentrum_volcano" if published_only else "s5_companion")
     return (cfg.get("figures", {}).get("interactive_titles", {}) or {}).get(key, "")
 
 
-def s5_interactive_figure(cfg, long, master, pfx, q_col="q_recomputed",
+def s5_interactive_figure(cfg, long, master, pfx, q_col="q_original",
                           strategies=("original", "coverage", "biology", "combined"),
-                          published_only=False):
+                          published_only=False, title_key=None):
     """The 3x4 grid as a plotly figure. No file IO, so tests can check it.
+
+    The default `q_col="q_original"` is the descriptive definition the static S5
+    uses: ProteoFlux's own q-value, never re-corrected. Pass
+    `q_col="q_recomputed"` only for the exploratory BH sensitivity check.
 
     `published_only` draws ProteoFlux's delivered statistics throughout: the
     coordinates and the significance call are its own log2FC and q-value, and
@@ -1719,7 +1748,7 @@ def s5_interactive_figure(cfg, long, master, pfx, q_col="q_recomputed",
         font=dict(family="Arial, Helvetica, Liberation Sans, sans-serif", size=12),
         hoverlabel=dict(font_size=12, align="left"),
         legend=dict(groupclick="toggleitem", tracegroupgap=14, itemsizing="constant"),
-        title=dict(text=_html_title(cfg, published_only),
+        title=dict(text=_html_title(cfg, published_only, title_key),
                    x=0.01, xanchor="left", font=dict(size=15)),
     )
     for a in fig.layout.annotations:
@@ -1734,8 +1763,9 @@ def biozentrum_volcano_interactive(cfg, out, long, master, pfx):
     The question this answers is "which of the published results would survive
     each coverage rule", so every coordinate and every significance call is
     ProteoFlux's own. No Benjamini-Hochberg is re-applied and no model is
-    refitted, which is why the counts here exceed those in S5: S5 re-corrects
-    within each smaller testing universe, this does not.
+    refitted. This is now the same definition the static S5 and its HTML
+    companion use, so the three agree panel for panel; this page is kept as the
+    standalone, explicitly-named one and has a hand-edited title.
     """
     fig = s5_interactive_figure(cfg, long, master, pfx, q_col="q_original",
                                 published_only=True)
@@ -1750,8 +1780,14 @@ def biozentrum_volcano_interactive(cfg, out, long, master, pfx):
 
 
 def s5_interactive(cfg, out, long, master, pfx):
-    """Write the self-contained HTML companion to S5."""
-    fig = s5_interactive_figure(cfg, long, master, pfx)
+    """Write the self-contained HTML companion to S5.
+
+    Same definition as the static S5 and as the Biozentrum-values page:
+    ProteoFlux's delivered log2FC and q-value, the filter changing only which
+    proteins are drawn. The hover therefore carries one q-value, not two.
+    """
+    fig = s5_interactive_figure(cfg, long, master, pfx, q_col="q_original",
+                                published_only=True, title_key="s5_companion")
     path = out / "S5_filtered_volcano_grid.html"
     html = fig.to_html(include_plotlyjs=True, full_html=True,
                        config={"displaylogo": False, "scrollZoom": True,
@@ -2356,3 +2392,868 @@ def _tidy_sheets(xw, sheets):
     ws.freeze_panes = "A2"
     for letter, w in (("A", 12), ("B", 26), ("C", 15), ("D", 12)):
         ws.column_dimensions[letter].width = w
+
+
+# --------------------------------------------------------------------------- #
+# METHOD COMPARISON (stage 8)                                                  #
+#                                                                              #
+# Three of the 2x2's four analyses, side by side, per contrast. Everything is  #
+# read from results/two_by_two/integrated_per_protein.csv.gz: each method      #
+# keeps its OWN log2FC and its OWN q-value, no statistic is recomputed, no     #
+# protein is filtered before plotting, and a protein a method could not        #
+# estimate is absent from that method's panel rather than borrowed from        #
+# another's.                                                                   #
+#                                                                              #
+# Method keys are the 2x2's own (pfx.TWO_BY_TWO). The display names here are   #
+# deliberately descriptive rather than lettered: conditions in this experiment #
+# are already called A and B.                                                  #
+# --------------------------------------------------------------------------- #
+CMP_METHODS = ["all_impute", "cc_impute", "all_proda"]
+CMP_LABEL = {"all_impute": "Biozentrum",
+             "cc_impute": "Common-reference normalization",
+             "all_proda": "proDA"}
+CMP_SHORT = {"all_impute": "Biozentrum",
+             "cc_impute": "Common-reference",
+             "all_proda": "proDA"}
+# the three mutually exclusive coverage categories, on observed raw values only
+COV_CAT = ["both >=3/5", "1-2/5 in one", "0/5 in one"]
+COV_NAME = {"both >=3/5": "Sufficient: 3+/5 observed in both",
+            "1-2/5 in one": "Sparse: 1-2/5 in one condition",
+            "0/5 in one": "Not detected in one condition"}
+COV_NAME_PLAIN = {"both >=3/5": "sufficient (>=3/5 both conditions)",
+                  "1-2/5 in one": "sparse (1-2/5 in one condition)",
+                  "0/5 in one": "condition-specific nondetection (0/5)"}
+
+
+def cmp_fill(cfg):
+    """Coverage fills: one accent hue split by tint, plus dark ink for 'good'.
+
+    The locked coverage scale separates classes by FILL on a single accent hue
+    (see the colour contract). A stacked bar cannot show an open marker, so the
+    same split is carried by tint of the same accent instead of by a second hue.
+    """
+    cov = cfg["figures"]["coverage_colors"]
+    return {"both >=3/5": cov["both_ge3"],      # the locked ink, from config
+            "1-2/5 in one": "#E8C4D8",          # 45% tint of the accent below
+            "0/5 in one": cov["one_zero"]}
+
+
+def cmp_slice(long, cn):
+    """One contrast, index by protein, in a stable order."""
+    return long[long.contrast == cn].set_index("protein_id").sort_index()
+
+
+def cmp_sig_sets(s, thr):
+    """{method: set(protein_id)} at q < thr, each from its own q column.
+
+    A protein a method could not estimate is not in that method's set; it is
+    never counted as "not significant" on another method's behalf.
+    """
+    out = {}
+    for k in CMP_METHODS:
+        q = s[f"q_{k}"].to_numpy(dtype=float)
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        out[k] = set(s.index[est & np.isfinite(q) & (q < thr)])
+    return out
+
+
+def cmp_membership(sets):
+    """protein_id -> tuple(bool) over CMP_METHODS, for every protein in any set."""
+    union = set().union(*sets.values())
+    return {p: tuple(p in sets[k] for k in CMP_METHODS) for p in union}
+
+
+def cmp_intersections(sets):
+    """The seven exclusive membership patterns, largest first.
+
+    Returns [(bits, ids)] where `bits` is a tuple of bools over CMP_METHODS.
+    The patterns are EXCLUSIVE - a protein significant in all three appears
+    only under (True, True, True) - so the seven sizes sum to |union|, which
+    `tests/test_method_comparison.py` asserts.
+    """
+    member = cmp_membership(sets)
+    rows = []
+    for bits in itertools.product([True, False], repeat=len(CMP_METHODS)):
+        if not any(bits):
+            continue
+        rows.append((bits, {p for p, m in member.items() if m == bits}))
+    rows.sort(key=lambda r: (-len(r[1]), -sum(r[0])))
+    return rows
+
+
+def cmp_pattern_label(bits):
+    """'Biozentrum only', 'Biozentrum + proDA', 'Shared across all three', ...
+
+    Deliberately never "robust". Three analyses of one dataset agreeing is
+    agreement between analyses, not replication, and the label should not
+    suggest otherwise.
+    """
+    names = [CMP_SHORT[k] for k, b in zip(CMP_METHODS, bits) if b]
+    if len(names) == len(CMP_METHODS):
+        return "Shared across all three"
+    if len(names) == 1:
+        return f"{names[0]} only"
+    return " + ".join(names)
+
+
+def _cmp_inset(ax, fc, y, hit, cfg, cc, up, down, thr):
+    """A marked zoom on the significant band, for a method whose q never gets small.
+
+    The parent axes keep the shared limits, so the cross-method comparison is
+    untouched; this only magnifies a region that is otherwise a few pixels tall.
+    The zoomed region is outlined on the parent and the inset carries its own
+    ticks, so no reader can mistake it for the main axis.
+    """
+    sel = hit
+    if not sel.any():
+        return None
+    xpad = 0.10 * (np.nanmax(fc[sel]) - np.nanmin(fc[sel]) + 1e-9) + 0.35
+    x0, x1 = np.nanmin(fc[sel]) - xpad, np.nanmax(fc[sel]) + xpad
+    y0, y1 = -np.log10(thr) * 0.90, np.nanmax(y[sel]) * 1.14
+
+    ins = ax.inset_axes([0.47, 0.42, 0.50, 0.50])
+    band = (fc >= x0) & (fc <= x1) & (y >= y0) & (y <= y1)
+    ins.plot(fc[band & ~sel], y[band & ~sel], ls="none", marker="o", ms=1.8,
+             mfc="#C9C9C9", mec="none", alpha=0.6, zorder=3, rasterized=True)
+    for m, col in ((sel & (fc < 0), cc[down]), (sel & (fc > 0), cc[up])):
+        ins.plot(fc[m], y[m], ls="none", marker="o", ms=2.8, mfc=col, mec="none",
+                 alpha=0.9, zorder=4, rasterized=True)
+    ins.axhline(-np.log10(thr), color=cfg["figures"]["annotation_red"], lw=0.55,
+                ls=(0, (3, 2)), zorder=2)
+    ins.set_xlim(x0, x1); ins.set_ylim(y0, y1)
+    ins.tick_params(labelsize=5.4, length=1.8, width=0.5, pad=1.4)
+    ins.xaxis.set_major_locator(MaxNLocator(nbins=3))
+    ins.yaxis.set_major_locator(MaxNLocator(nbins=3))
+    for sp in ins.spines.values():
+        sp.set_visible(True); sp.set_linewidth(0.5); sp.set_color("#8A8A8A")
+    ins.set_facecolor("white")
+    ins.set_title("zoom on the significant band", fontsize=5.6, pad=2.0,
+                  color="#5A5A5A")
+    ax.indicate_inset_zoom(ins, edgecolor="#8A8A8A", linewidth=0.55, alpha=1.0)
+    return ins
+
+
+def _cmp_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr, inset=False):
+    """One method's volcano: its own log2FC, its own q, nobody else's."""
+    up, down = pfx.contrast_conditions(cn)          # +log2FC = higher in `up`
+    cc = cfg["figures"]["condition_colors"]
+    est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+    fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[est]
+    q = s[f"q_{k}"].to_numpy(dtype=float)[est]
+    y = -np.log10(np.clip(q, 1e-300, None))
+    hit = q < thr
+
+    ax.plot(fc[~hit], y[~hit], ls="none", marker="o", ms=1.5, mfc="#C9C9C9",
+            mec="none", alpha=0.55, zorder=3, rasterized=True)
+    for sel, col in ((hit & (fc < 0), cc[down]), (hit & (fc > 0), cc[up])):
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=2.2, mfc=col,
+                mec="none", alpha=0.85, zorder=4, rasterized=True)
+    ax.axhline(-np.log10(thr), color=cfg["figures"]["annotation_red"], lw=0.6,
+               ls=(0, (3, 2)), zorder=2)
+    ax.set_xlim(*xlim)
+    ax.set_ylim(-0.7, ymax)
+    n_missing = int((~est).sum())
+    sub = f"n = {int(est.sum())} tested · {int(hit.sum())} significant"
+    if n_missing:
+        sub += f" · {n_missing} not estimable"
+    ax.set_title(CMP_LABEL[k], fontsize=8.5, pad=9)
+    ax.text(0.5, 1.012, sub, transform=ax.transAxes, fontsize=6.6,
+            color="#4A4A4A", ha="center", va="bottom")
+    ax.set_xlabel("log$_2$ fold change")
+    minor_x(ax); minor_y(ax)
+    if inset:
+        _cmp_inset(ax, fc, y, hit, cfg, cc, up, down, thr)
+    return up, down
+
+
+def _cmp_upset(ax_bar, ax_dot, rows, cfg):
+    """Compact UpSet: exclusive intersection sizes over a membership matrix."""
+    ink = "#2B2B2B"
+    n = len(rows)
+    x = np.arange(n)
+    sizes = [len(ids) for _, ids in rows]
+    bits = [b for b, _ in rows]
+    # a bar of 0 still gets a visible stub, so an empty intersection reads as
+    # "measured and empty" rather than "forgot to draw it"
+    ax_bar.bar(x, sizes, width=0.62, color=ink, zorder=3)
+    for i, v in enumerate(sizes):
+        ax_bar.annotate(f"{v}", (i, v), xytext=(0, 2.5), textcoords="offset points",
+                        ha="center", fontsize=6.4,
+                        fontweight="bold" if v else "normal",
+                        color=ink if v else "#8A8A8A")
+    top = max(sizes) if max(sizes) else 1
+    ax_bar.set_ylim(0, top * 1.22)
+    ax_bar.set_xlim(-0.6, n - 0.4)
+    ax_bar.set_xticks([])
+    ax_bar.set_ylabel("Proteins", fontsize=7.5)
+    ax_bar.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
+    minor_y(ax_bar)
+    ax_bar.spines["bottom"].set_visible(False)
+
+    ny = len(CMP_METHODS)
+    yy = np.arange(ny)[::-1]
+    for r in range(ny):                              # row banding, very light
+        if r % 2 == 0:
+            ax_dot.axhspan(yy[r] - 0.5, yy[r] + 0.5, color="#F4F4F4", zorder=0)
+    for i, b in enumerate(bits):
+        on = [yy[j] for j in range(ny) if b[j]]
+        if len(on) > 1:
+            ax_dot.plot([i, i], [min(on), max(on)], color=ink, lw=1.1, zorder=2)
+        ax_dot.plot([i] * ny, yy, ls="none", marker="o", ms=4.4, mfc="#DCDCDC",
+                    mec="none", zorder=1)
+        ax_dot.plot([i] * len(on), on, ls="none", marker="o", ms=4.4, mfc=ink,
+                    mec="none", zorder=3)
+    ax_dot.set_xlim(-0.6, n - 0.4)
+    ax_dot.set_ylim(-0.55, ny - 0.45)
+    ax_dot.set_yticks(yy)
+    ax_dot.set_yticklabels([CMP_SHORT[k] for k in CMP_METHODS], fontsize=7)
+    ax_dot.set_xticks([])
+    for sp in ("left", "bottom"):
+        ax_dot.spines[sp].set_visible(False)
+    ax_dot.tick_params(axis="y", length=0)
+
+
+def _cmp_coverage(ax, s, sets, cfg):
+    """Stacked composition of each method's hit list by measurement coverage."""
+    fills = cmp_fill(cfg)
+    ev = s["evidence"]
+    yy = np.arange(len(CMP_METHODS))[::-1]
+    for i, k in enumerate(CMP_METHODS):
+        ids = sorted(sets[k])
+        counts = [int((ev.loc[ids] == c).sum()) for c in COV_CAT] if ids else [0, 0, 0]
+        tot = sum(counts)
+        left = 0.0
+        for c, v in zip(COV_CAT, counts):
+            frac = v / tot if tot else 0.0
+            ax.barh(yy[i], frac, left=left, height=0.52, color=fills[c],
+                    zorder=3, edgecolor="white", linewidth=0.4)
+            # every non-zero count is labelled: inside the segment when it
+            # fits, just above it when it does not, so no number is dropped
+            if v:
+                if frac >= 0.085:
+                    ax.annotate(f"{v}", (left + frac / 2, yy[i]), ha="center",
+                                va="center", fontsize=6.3, zorder=4,
+                                color="white" if c != "1-2/5 in one" else "#2B2B2B",
+                                fontweight="bold")
+                else:
+                    ax.annotate(f"{v}", (left + frac / 2, yy[i] + 0.30),
+                                ha="center", va="bottom", fontsize=6.0, zorder=4,
+                                color=fills[c], fontweight="bold")
+            left += frac
+        ax.annotate(f"{tot}" if tot else "0", (1.012, yy[i]), xycoords=("axes fraction",
+                    "data"), ha="left", va="center", fontsize=6.6, color="#4A4A4A")
+    ax.set_yticks(yy)
+    ax.set_yticklabels([CMP_SHORT[k] for k in CMP_METHODS], fontsize=7)
+    ax.set_xlim(0, 1)
+    ax.set_xticks([0, 0.25, 0.5, 0.75, 1.0])
+    ax.set_xticklabels(["0", "25", "50", "75", "100"])
+    ax.set_xlabel("Significant proteins [%]")
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    minor_x(ax)
+
+
+def method_comparison_figure(cfg, out, man, long, cn, pfx, width_mm=240):
+    """Five panels: three volcanoes, the overlap, the coverage composition.
+
+    The sixth panel the brief allowed - a count summary - is deliberately not
+    drawn: every number it would carry is already in the panel subtitles (counts
+    per method), in the UpSet bars (shared and method-specific findings) and in
+    the coverage bars (totals at the right). A sixth panel would restate them.
+
+    Axis limits are shared across the three volcanoes, as specified. Nothing is
+    capped: the limits are taken from the widest method, so proDA's cloud
+    sitting far below the significance line is a visible result and not a
+    drawing artefact.
+    """
+    thr = float(cfg["qvalue_threshold"])
+    s = cmp_slice(long, cn)
+    sets = cmp_sig_sets(s, thr)
+    rows = cmp_intersections(sets)
+
+    fig = plt.figure(figsize=(width_mm * MM, 150 * MM))
+    gs = fig.add_gridspec(
+        2, 3, height_ratios=[1.0, 0.78], hspace=0.52, wspace=0.17,
+        left=0.108, right=0.965, top=0.840, bottom=0.155)
+
+    # shared limits over the three methods actually drawn. Not symmetric: the
+    # range is the union of the three, padded, so no space is spent on a side
+    # no method reaches and nothing is clipped on the side they do.
+    fcs, ys = [], []
+    for k in CMP_METHODS:
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[est]
+        q = s[f"q_{k}"].to_numpy(dtype=float)[est]
+        fcs.append(fc[np.isfinite(fc)])
+        ys.append(-np.log10(np.clip(q[np.isfinite(q)], 1e-300, None)))
+    lo = min(np.nanmin(f) for f in fcs)
+    hi = max(np.nanmax(f) for f in fcs)
+    pad = 0.04 * (hi - lo)
+    xlim = (np.floor((lo - pad) * 2) / 2, np.ceil((hi + pad) * 2) / 2)
+    ymax = np.ceil(max(np.nanmax(y) for y in ys)) * 1.08
+
+    up = down = None
+    for c, k in enumerate(CMP_METHODS):
+        ax = fig.add_subplot(gs[0, c])
+        # a method whose entire cloud sits in the bottom fifth of the shared
+        # axis is unreadable at that scale; it - and only it - gets the zoom.
+        # The rule is a threshold, not a per-figure choice, so the inset
+        # appears in the same place for the same reason in every contrast.
+        needs_zoom = float(np.nanmax(ys[c])) < 0.20 * ymax
+        up, down = _cmp_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr,
+                                inset=needs_zoom)
+        if c == 0:
+            ax.set_ylabel("q-value [$-$log$_{10}$]")
+        else:
+            ax.set_yticklabels([])
+        panel(ax, "ABC"[c], (-0.155 if c == 0 else -0.075, 1.30))
+
+    # one colour key for all three volcanoes, stated once, in figure space so
+    # it cannot be clipped by an axes box
+    cc = cfg["figures"]["condition_colors"]
+    keys = [(f"higher in {down}", cc[down]), (f"higher in {up}", cc[up]),
+            ("not significant", "#9A9A9A")]
+    x = 0.108
+    for txt, col in keys:
+        fig.add_artist(plt.Line2D([x], [0.962], marker="o", ms=3.6, color=col,
+                                  linestyle="none"))
+        fig.text(x + 0.009, 0.962, txt, fontsize=7, va="center", color="#2B2B2B")
+        x += 0.013 + 0.0052 * len(txt)
+    fig.add_artist(plt.Line2D([x + 0.006, x + 0.026], [0.962, 0.962], lw=0.8,
+                              ls=(0, (3, 2)), color=cfg["figures"]["annotation_red"]))
+    fig.text(x + 0.032, 0.962, f"q < {thr:g}", fontsize=7, va="center",
+             color=cfg["figures"]["annotation_red"])
+
+    # ---- D: the overlap -------------------------------------------------- #
+    sub = gs[1, 0:2].subgridspec(2, 1, height_ratios=[1.0, 0.44], hspace=0.08)
+    ax_bar = fig.add_subplot(sub[0])
+    ax_dot = fig.add_subplot(sub[1], sharex=ax_bar)
+    _cmp_upset(ax_bar, ax_dot, rows, cfg)
+    # Within one contrast a row IS one protein, so "proteins" is exact here.
+    # The protein-vs-protein-contrast distinction matters only when adding
+    # across contrasts, and the caption and the workbook make it there.
+    ax_bar.set_title("Proteins significant under each combination of methods",
+                     fontsize=8, pad=4, loc="left")
+    panel(ax_bar, "D", (-0.115, 1.30))
+
+    # ---- E: coverage composition ----------------------------------------- #
+    ax_cov = fig.add_subplot(gs[1, 2])
+    _cmp_coverage(ax_cov, s, sets, cfg)
+    ax_cov.set_title("Measurement evidence behind each hit list",
+                     fontsize=8, pad=4, loc="left")
+    panel(ax_cov, "E", (-0.10, 1.30))
+    fills = cmp_fill(cfg)
+    for i, c in enumerate(COV_CAT):
+        yk = 0.086 - i * 0.031
+        fig.add_artist(plt.Rectangle((0.700, yk - 0.008), 0.011, 0.016,
+                                     transform=fig.transFigure, color=fills[c], lw=0))
+        fig.text(0.718, yk, COV_NAME[c], fontsize=6.5, va="center", color="#2B2B2B")
+
+    name = f"biozentrum_normalization_proda_comparison_{cn}"
+    pretty = cn.replace("_vs_", " vs ")
+    save(fig, out, name, cfg, cmp_caption(cn, pretty, s, sets, rows, thr, up, down),
+         man)
+    return sets, rows
+
+
+def cmp_caption(cn, pretty, s, sets, rows, thr, up, down):
+    """The caption, built from the same objects the figure was drawn from."""
+    ev = s["evidence"]
+
+    def comp(ids):
+        ids = sorted(ids)
+        n = len(ids)
+        suff = int((ev.loc[ids] == "both >=3/5").sum()) if n else 0
+        return n, suff, (100.0 * suff / n if n else 0.0)
+
+    bio, ccs, pro = sets["all_impute"], sets["cc_impute"], sets["all_proda"]
+    n_bio, n_cc, n_pro = len(bio), len(ccs), len(pro)
+    shared = bio & ccs & pro
+    n_shared, suff_shared, _ = comp(shared)
+    n_norm, _, pc_norm = comp(bio ^ ccs)
+    n_meth, _, pc_meth = comp((bio | ccs) - pro)
+    _, _, pc_bg = comp(s.index)
+    n_bio_sparse = n_bio - comp(bio)[1]
+
+    return (
+        f"**{pretty}: the delivered analysis against two alternatives.** Each method "
+        f"keeps its own estimates - its own log$_2$ fold change and its own "
+        f"Benjamini-Hochberg q-value from its own fit. Nothing is recomputed for "
+        f"plotting, no protein is filtered before plotting, and the PI biological "
+        f"exclusions are annotations only. Every count in this figure is for "
+        f"{pretty} alone, where one protein contributes one result; counts must not "
+        f"be added across contrasts, because a protein significant in two contrasts "
+        f"is two results and one protein (the workbook separates the two). "
+        f"(**A**) the delivered Biozentrum "
+        f"analysis: median normalisation over every observed cell, `lc_conmed` "
+        f"imputation and a shared three-condition limma fit. (**B**) the same model "
+        f"and the same imputation, with the normalisation reference changed to the "
+        f"2117 proteins measured in all 15 runs - so A against B isolates the "
+        f"**normalisation reference**. (**C**) the original normalisation with proDA, "
+        f"which models a missing value as an unknown below the detection limit "
+        f"instead of filling it in - so A against C isolates the **statistical "
+        f"method**. All three use the same 15 runs, the same 3582 protein groups and "
+        f"the same contrast direction, a positive fold change meaning higher in {up}. "
+        f"The three panels share x and y limits, taken from the widest method, so "
+        f"nothing is clipped and the comparison between panels is exact; where a "
+        f"method's whole point cloud falls in the bottom fifth of that shared axis, a "
+        f"marked inset magnifies the significance band, with the zoomed region "
+        f"outlined on the parent axes and its own tick labels. Proteins a method could "
+        f"not estimate are absent from that method's panel and counted beneath its "
+        f"title; none is drawn at a borrowed coordinate or at zero. Points are "
+        f"coloured by the condition they are higher in once q < {thr:g}, grey "
+        f"otherwise. (**D**) the seven **exclusive** combinations of significance, "
+        f"largest first; the bars sum to the union, and a filled dot marks membership. "
+        f"Because the cells are exclusive, a sensitivity count is not the sum of two "
+        f"bars - those totals are given in the workbook's Summary sheet. (**E**) each "
+        f"method's significant results broken down by direct measurement evidence, "
+        f"counted on observed intensities and never on imputed values: sufficient "
+        f"($\\geq$3 of 5 observations in both compared conditions), sparse (1-2 of 5 "
+        f"on one side, neither side at zero) and condition-specific nondetection (0 of "
+        f"5 on one side). Totals are at the right of each bar. "
+        f"Biozentrum reports {n_bio} significant results, of which {n_bio_sparse} rest "
+        f"on sparse or absent measurement on one side; common-reference normalisation "
+        f"reports {n_cc} and proDA {n_pro}, and {n_shared} are significant under all "
+        f"three ({suff_shared} of those with sufficient coverage). "
+        f"**The two sensitivities are distinct and should not be merged.** Changing "
+        f"only the normalisation reference moves {n_norm} results across the "
+        f"threshold, and {pc_norm:.0f}% of those have sufficient coverage, against "
+        f"{pc_bg:.0f}% of all proteins tested - so the normalisation disagreement is "
+        f"largely among **well-measured** proteins and is not a missingness effect. "
+        f"Changing only the model accounts for {n_meth} results significant under "
+        f"either limma analysis but not proDA; {pc_meth:.0f}% of those have sufficient "
+        f"coverage, so sparse measurement is enriched there but explains only part of "
+        f"the gap - the remainder reflects how `lc_conmed` imputation and the shared "
+        f"eBayes variance prior differ from proDA's dropout model, which also changes "
+        f"the result for proteins measured in every run. Sparse measurement is a "
+        f"statement about evidence, not a claim that these proteins are false "
+        f"positives. Agreement across these three analyses means the three agree on "
+        f"this one dataset; they are not independent of one another - two share a "
+        f"model, two share a normalisation reference - and agreement is not "
+        f"independent experimental validation.")
+
+
+# --------------------------------------------------------------------------- #
+# the interactive comparison                                                   #
+# --------------------------------------------------------------------------- #
+def _fmt_fc(v):
+    return "not estimable" if not np.isfinite(v) else f"{v:+.2f}"
+
+
+def _fmt_q(v):
+    return "not estimable" if not np.isfinite(v) else f"{v:.2e}"
+
+
+def cmp_customdata(s, cfg):
+    """One row per protein: identity, evidence, every method's statistics.
+
+    Missing estimates are the words "not estimable", never a zero. The numeric
+    fields the filter controls need (method count, coverage class) are carried
+    separately so the JavaScript does not have to parse the display strings.
+    """
+    ids = s.index.to_numpy()
+    thr = float(cfg["qvalue_threshold"])
+    nmeth = np.zeros(len(s), dtype=int)
+    for k in CMP_METHODS:
+        q = s[f"q_{k}"].to_numpy(dtype=float)
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        nmeth += (est & np.isfinite(q) & (q < thr)).astype(int)
+    assert (nmeth <= len(CMP_METHODS)).all()
+    cols = [ids,
+            s["gene_names"].astype(str).to_numpy(),
+            s["description"].astype(str).str.slice(0, 70).to_numpy(),
+            s["observed_WT"].to_numpy(), s["observed_A"].to_numpy(),
+            s["observed_B"].to_numpy(),
+            s["evidence"].map(COV_NAME_PLAIN).astype(str).to_numpy()]
+    for k in ["all_impute", "cc_impute", "all_proda", "cc_proda"]:
+        # a protein the fit could not estimate carries a PLACEHOLDER 0.0 / 1.0 in
+        # the source table, not an estimate. The estimable flag is the only
+        # reliable guard, so the hover reads it rather than trusting the number.
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        fc = np.where(est, s[f"log2fc_{k}"].to_numpy(dtype=float), np.nan)
+        q = np.where(est, s[f"q_{k}"].to_numpy(dtype=float), np.nan)
+        cols.append([_fmt_fc(v) for v in fc])
+        cols.append([_fmt_q(v) for v in q])
+    cols += [np.where(s["passes_contrast_coverage"].to_numpy(dtype=bool), "yes", "no"),
+             np.where(s["biologically_excluded"].to_numpy(dtype=bool), "yes", "no"),
+             s["exclusion_rules"].fillna("-").astype(str).str.slice(0, 70).to_numpy(),
+             nmeth,
+             (s["evidence"].to_numpy() == "both >=3/5").astype(int)]
+    return np.column_stack(cols)
+
+
+CMP_HOVER_IDX = {"id": 0, "gene": 1, "desc": 2, "wt": 3, "a": 4, "b": 5, "cov": 6,
+                 "fc_bio": 7, "q_bio": 8, "fc_cc": 9, "q_cc": 10,
+                 "fc_proda": 11, "q_proda": 12, "fc_ccproda": 13, "q_ccproda": 14,
+                 "passcov": 15, "pi": 16, "pireason": 17, "nmeth": 18, "goodcov": 19}
+
+
+def cmp_hovertemplate(k, cn):
+    """Concise but complete; the driving method is named, not implied."""
+    i = CMP_HOVER_IDX
+    pretty = cn.replace("_vs_", " vs ")
+    return (
+        f"<b>%{{customdata[{i['id']}]}}</b>  %{{customdata[{i['gene']}]}}<br>"
+        f"%{{customdata[{i['desc']}]}}<br>"
+        "<span style='color:#888'>———</span><br>"
+        f"observed  WT %{{customdata[{i['wt']}]}}/5 &nbsp; A %{{customdata[{i['a']}]}}/5"
+        f" &nbsp; B %{{customdata[{i['b']}]}}/5<br>"
+        f"coverage: %{{customdata[{i['cov']}]}}<br>"
+        "<span style='color:#888'>———</span><br>"
+        f"<b>plotted from {CMP_LABEL[k]}</b> ({pretty})<br>"
+        f"Biozentrum &nbsp; log2FC %{{customdata[{i['fc_bio']}]}} &nbsp; "
+        f"q %{{customdata[{i['q_bio']}]}}<br>"
+        f"Common-reference &nbsp; log2FC %{{customdata[{i['fc_cc']}]}} &nbsp; "
+        f"q %{{customdata[{i['q_cc']}]}}<br>"
+        f"proDA &nbsp; log2FC %{{customdata[{i['fc_proda']}]}} &nbsp; "
+        f"q %{{customdata[{i['q_proda']}]}}<br>"
+        f"<i>cc+proDA</i> &nbsp; log2FC %{{customdata[{i['fc_ccproda']}]}} &nbsp; "
+        f"q %{{customdata[{i['q_ccproda']}]}}<br>"
+        "<span style='color:#888'>———</span><br>"
+        f"passes contrast-specific \u22653/5: %{{customdata[{i['passcov']}]}} &nbsp;·&nbsp; "
+        f"PI exclusion: %{{customdata[{i['pi']}]}}<br>"
+        f"<span style='font-size:10px;color:#777'>%{{customdata[{i['pireason']}]}}</span>"
+        "<extra></extra>")
+
+
+CMP_CONTROLS_JS = """
+<script>
+(function () {
+  var gd = document.getElementById('cmpplot');
+  // a trace with no points can arrive without customdata; guard every access
+  var ORIG = gd.data.map(function (t) {
+    var cd = t.customdata || [];
+    return {x: Array.from(t.x || []), y: Array.from(t.y || []),
+            cd: Array.prototype.map.call(cd, function (r) { return r.slice(); })};
+  });
+  var I = {nmeth: __NMETH__, goodcov: __GOODCOV__, id: 0, gene: 1};
+  function apply() {
+    var sigOnly   = document.getElementById('f-sig').checked;
+    var multi     = document.getElementById('f-multi').checked;
+    var goodcov   = document.getElementById('f-cov').checked;
+    var term      = document.getElementById('f-search').value.trim().toUpperCase();
+    var xs = [], ys = [], cds = [], idx = [], nShown = 0;
+    gd.data.forEach(function (t, i) {
+      var o = ORIG[i], keepX = [], keepY = [], keepC = [];
+      var isSigTrace = t.name.indexOf('not significant') === -1;
+      for (var j = 0; j < o.x.length; j++) {
+        var c = o.cd[j];
+        if (!c) { keepX.push(o.x[j]); keepY.push(o.y[j]); continue; }
+        if (sigOnly && !isSigTrace) continue;
+        if (multi && Number(c[I.nmeth]) < 2) continue;
+        if (goodcov && Number(c[I.goodcov]) !== 1) continue;
+        if (term && String(c[I.id]).toUpperCase().indexOf(term) === -1 &&
+                    String(c[I.gene]).toUpperCase().indexOf(term) === -1) continue;
+        keepX.push(o.x[j]); keepY.push(o.y[j]); keepC.push(c);
+      }
+      xs.push(keepX); ys.push(keepY); cds.push(keepC); idx.push(i);
+      nShown += keepX.length;
+    });
+    Plotly.restyle(gd, {x: xs, y: ys, customdata: cds}, idx);
+    document.getElementById('f-count').textContent =
+      nShown.toLocaleString() + ' points shown';
+  }
+  ['f-sig', 'f-multi', 'f-cov'].forEach(function (id) {
+    document.getElementById(id).addEventListener('change', apply);
+  });
+  document.getElementById('f-search').addEventListener('input', apply);
+  document.getElementById('f-reset').addEventListener('click', function () {
+    document.getElementById('f-sig').checked = false;
+    document.getElementById('f-multi').checked = false;
+    document.getElementById('f-cov').checked = false;
+    document.getElementById('f-search').value = '';
+    apply();
+  });
+  apply();
+})();
+</script>
+"""
+
+CMP_CONTROLS_HTML = """
+<div id="cmpbar">
+  <label><input type="checkbox" id="f-sig"> significant only (q &lt; __THR__)</label>
+  <label><input type="checkbox" id="f-multi"> significant in 2+ methods</label>
+  <label><input type="checkbox" id="f-cov"> sufficient coverage only</label>
+  <input type="text" id="f-search" placeholder="search protein or gene…">
+  <button id="f-reset" type="button">reset</button>
+  <span id="f-count"></span>
+</div>
+"""
+
+CMP_CSS = """
+<style>
+  body { margin: 0; background: #fff;
+         font-family: Arial, Helvetica, "Liberation Sans", sans-serif; }
+  #cmpbar { padding: 10px 18px 8px; border-bottom: 1px solid #E4E4E4;
+            display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
+            font-size: 13px; color: #2B2B2B; }
+  #cmpbar label { cursor: pointer; user-select: none; }
+  #cmpbar input[type=text] { padding: 3px 7px; border: 1px solid #CFCFCF;
+            border-radius: 3px; font-size: 13px; width: 210px; }
+  #cmpbar button { padding: 3px 10px; border: 1px solid #CFCFCF; background: #FAFAFA;
+            border-radius: 3px; font-size: 13px; cursor: pointer; }
+  #f-count { margin-left: auto; color: #777; font-size: 12px; }
+</style>
+"""
+
+
+def method_comparison_interactive(cfg, out, long, cn, pfx):
+    """Self-contained interactive version of the three-method comparison.
+
+    Same data, same thresholds and the same colour rule as the static figure;
+    `tests/test_method_comparison.py` asserts the two agree trace for trace.
+    Plotly.js is embedded, so the file needs no network.
+    """
+    from plotly.subplots import make_subplots
+    import plotly.graph_objects as go
+
+    thr = float(cfg["qvalue_threshold"])
+    cc = cfg["figures"]["condition_colors"]
+    up, down = pfx.contrast_conditions(cn)
+    s = cmp_slice(long, cn)
+    cd_all = cmp_customdata(s, cfg)
+
+    fig = make_subplots(rows=1, cols=len(CMP_METHODS),
+                        subplot_titles=[CMP_LABEL[k] for k in CMP_METHODS],
+                        horizontal_spacing=0.045)
+    xs, ys = [], []
+    for k in CMP_METHODS:
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        xs.append(s[f"log2fc_{k}"].to_numpy(dtype=float)[est])
+        ys.append(-np.log10(np.clip(
+            s[f"q_{k}"].to_numpy(dtype=float)[est], 1e-300, None)))
+    lo = min(np.nanmin(x) for x in xs); hi = max(np.nanmax(x) for x in xs)
+    pad = 0.04 * (hi - lo)
+    xlim = [lo - pad, hi + pad]
+    ylim = [-0.7, max(np.nanmax(y) for y in ys) * 1.08]
+
+    for c, k in enumerate(CMP_METHODS, start=1):
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[est]
+        q = s[f"q_{k}"].to_numpy(dtype=float)[est]
+        y = -np.log10(np.clip(q, 1e-300, None))
+        cd = cd_all[est]
+        hit = q < thr
+        groups = [("not significant", ~hit, "#C9C9C9", 4.0),
+                  (f"higher in {down}", hit & (fc < 0), cc[down], 5.4),
+                  (f"higher in {up}", hit & (fc > 0), cc[up], 5.4)]
+        for name, sel, colour, size in groups:
+            fig.add_trace(go.Scattergl(
+                x=fc[sel], y=y[sel], mode="markers",
+                name=name, legendgroup=name, showlegend=(c == 1),
+                marker=dict(color=colour, size=size, line=dict(width=0),
+                            opacity=0.8 if name.startswith("not") else 0.9),
+                customdata=cd[sel], hovertemplate=cmp_hovertemplate(k, cn),
+            ), row=1, col=c)
+        fig.add_hline(y=-np.log10(thr), line=dict(
+            color=cfg["figures"]["annotation_red"], width=1, dash="dash"),
+            row=1, col=c)
+        fig.update_xaxes(range=xlim, title_text="log2 fold change", row=1, col=c)
+        fig.update_yaxes(range=ylim, row=1, col=c,
+                         title_text="q-value [−log10]" if c == 1 else None)
+        n_missing = int((~est).sum())
+        sub = f"n = {int(est.sum())} tested · {int(hit.sum())} significant"
+        if n_missing:
+            sub += f" · {n_missing} not estimable"
+        fig.add_annotation(x=0.5, y=1.045, xref=f"x{'' if c == 1 else c} domain",
+                           yref="paper", text=sub, showarrow=False,
+                           font=dict(size=11, color="#5A5A5A"))
+
+    fig.update_layout(
+        template="simple_white", width=1560, height=620,
+        margin=dict(l=80, r=200, t=80, b=70),
+        font=dict(family="Arial, Helvetica, Liberation Sans, sans-serif", size=12),
+        hoverlabel=dict(font_size=11, align="left", bgcolor="white"),
+        legend=dict(itemsizing="constant", tracegroupgap=8),
+        title=dict(text=f"{cn.replace('_vs_', ' vs ')} — delivered analysis against "
+                        "common-reference normalisation and proDA",
+                   x=0.012, xanchor="left", font=dict(size=15)),
+    )
+    for a in fig.layout.annotations:
+        if a.text in [CMP_LABEL[k] for k in CMP_METHODS]:
+            a.font.size = 14
+
+    body = fig.to_html(include_plotlyjs=True, full_html=False, div_id="cmpplot",
+                       config={"displaylogo": False, "scrollZoom": True,
+                               "toImageButtonOptions": {"format": "png", "scale": 3}})
+    js = (CMP_CONTROLS_JS
+          .replace("__NMETH__", str(CMP_HOVER_IDX["nmeth"]))
+          .replace("__GOODCOV__", str(CMP_HOVER_IDX["goodcov"])))
+    html = ("<!doctype html><html><head><meta charset='utf-8'>"
+            f"<title>{cn.replace('_vs_', ' vs ')} method comparison</title>"
+            f"{CMP_CSS}</head><body>"
+            + CMP_CONTROLS_HTML.replace("__THR__", f"{thr:g}")
+            + body + js + "</body></html>")
+    path = out / f"biozentrum_normalization_proda_comparison_{cn}.html"
+    if write_html_guarded(path, html):
+        print(f"  {path.name}: {path.stat().st_size / 1e6:.1f} MB (offline)")
+    return fig, path
+
+
+# --------------------------------------------------------------------------- #
+# the workbook                                                                 #
+# --------------------------------------------------------------------------- #
+def _cmp_full_sheet(s, sets, cfg, cn, pfx):
+    """Complete per-protein results for one contrast, in reading order."""
+    thr = float(cfg["qvalue_threshold"])
+    member = cmp_membership(sets)
+    up, down = pfx.contrast_conditions(cn)
+    out = pd.DataFrame(index=s.index)
+    out.insert(0, "protein", s.index)
+    out["gene"] = s["gene_names"].astype(str)
+    out["description"] = s["description"].astype(str)
+    out["observed WT"] = s["observed_WT"]
+    out["observed A"] = s["observed_A"]
+    out["observed B"] = s["observed_B"]
+    out["coverage category"] = s["evidence"].map(COV_NAME_PLAIN)
+    for k, lab in (("all_impute", "Biozentrum"), ("cc_impute", "common-reference"),
+                   ("all_proda", "proDA"), ("cc_proda", "cc+proDA (suppl.)")):
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        q = s[f"q_{k}"].to_numpy(dtype=float)
+        out[f"{lab} log2FC"] = np.where(est, s[f"log2fc_{k}"], np.nan)
+        out[f"{lab} p"] = np.where(est, s[f"p_{k}"], np.nan)
+        out[f"{lab} q"] = np.where(est, q, np.nan)
+        out[f"{lab} significant"] = np.where(
+            ~est, "not estimable",
+            np.where(np.isfinite(q) & (q < thr), "yes", "no"))
+    out["methods supporting significance"] = [
+        sum(member.get(p, (False,) * len(CMP_METHODS))) for p in s.index]
+    out["intersection"] = [cmp_pattern_label(member[p]) if p in member else "none"
+                           for p in s.index]
+    out["passes contrast >=3/5 coverage"] = np.where(
+        s["passes_contrast_coverage"].to_numpy(dtype=bool), "yes", "no")
+    out["PI biological exclusion"] = np.where(
+        s["biologically_excluded"].to_numpy(dtype=bool), "yes", "no")
+    out["PI exclusion reason"] = s["exclusion_rules"].fillna("").astype(str)
+    out["higher in (Biozentrum)"] = np.where(
+        s["log2fc_all_impute"].to_numpy(dtype=float) > 0, up, down)
+    return out.reset_index(drop=True)
+
+
+def method_comparison_workbook(cfg, out, long, per_contrast, pfx):
+    """One workbook: a summary, three full sheets, three hit sheets, robust set.
+
+    No sheet repeats another. The per-contrast "significant" sheets are the
+    rows of the full sheet that any method calls significant, carrying the
+    intersection label, so the seven overlap classes are a filter rather than
+    seven near-identical worksheets.
+    """
+    thr = float(cfg["qvalue_threshold"])
+    path = out / "method_comparison.xlsx"
+    summary, robust, fulls, sigs = [], [], {}, {}
+
+    for cn in cfg["contrasts"]:
+        s = cmp_slice(long, cn)
+        sets, rows = per_contrast[cn]
+        pretty = cn.replace("_vs_", " vs ")
+        full = _cmp_full_sheet(s, sets, cfg, cn, pfx)
+        fulls[cn] = full
+        sig = full[full["methods supporting significance"] > 0].copy()
+        sig = sig.sort_values(["methods supporting significance", "Biozentrum q"],
+                              ascending=[False, True])
+        sigs[cn] = sig
+
+        ev = s["evidence"]
+        for k in CMP_METHODS:
+            ids = sorted(sets[k])
+            counts = {c: int((ev.loc[ids] == c).sum()) if ids else 0 for c in COV_CAT}
+            summary.append({
+                "contrast": pretty, "method": CMP_LABEL[k],
+                "proteins tested": int(s[f"estimable_{k}"].sum()),
+                "not estimable": int((~s[f"estimable_{k}"]).sum()),
+                f"significant (q < {thr:g})": len(sets[k]),
+                "sufficient coverage": counts["both >=3/5"],
+                "sparse coverage": counts["1-2/5 in one"],
+                "not detected in one condition": counts["0/5 in one"],
+            })
+        for bits, ids in rows:
+            summary.append({
+                "contrast": pretty, "method": "— overlap: " + cmp_pattern_label(bits),
+                f"significant (q < {thr:g})": len(ids)})
+        summary.append({"contrast": pretty, "method": "— union of all three",
+                        f"significant (q < {thr:g})":
+                            len(set().union(*sets.values()))})
+        # The seven overlap cells above are EXCLUSIVE, so a sensitivity count is
+        # not a sum of two of them: a protein significant in Biozentrum and
+        # proDA but not common-reference belongs to neither "Biozentrum only"
+        # nor "Common-reference only" yet is still normalisation-sensitive.
+        # These rows state each quantity directly, so it cannot be mis-added.
+        bio, ccs, pro = (sets["all_impute"], sets["cc_impute"], sets["all_proda"])
+        # NB the labels must not begin with "=", which Excel stores as a formula
+        for lab, ids in (
+                ("» normalisation-sensitive (Biozentrum XOR common-reference)",
+                 bio ^ ccs),
+                ("   · of those, in Biozentrum not common-reference", bio - ccs),
+                ("   · of those, in common-reference not Biozentrum", ccs - bio),
+                ("» normalisation-insensitive (Biozentrum AND common-reference)",
+                 bio & ccs),
+                ("» method-sensitive (limma pair XOR proDA)", (bio | ccs) ^ pro),
+                ("   · of those, in the limma pair not proDA", (bio | ccs) - pro),
+                ("   · of those, in proDA not the limma pair", pro - (bio | ccs))):
+            counts = {c: int((ev.loc[sorted(ids)] == c).sum()) if ids else 0
+                      for c in COV_CAT}
+            summary.append({
+                "contrast": pretty, "method": lab,
+                f"significant (q < {thr:g})": len(ids),
+                "sufficient coverage": counts["both >=3/5"],
+                "sparse coverage": counts["1-2/5 in one"],
+                "not detected in one condition": counts["0/5 in one"]})
+
+        allthree = sorted(set.intersection(*[sets[k] for k in CMP_METHODS]))
+        if allthree:
+            r = full[full.protein.isin(allthree)].copy()
+            r.insert(0, "contrast", pretty)
+            robust.append(r)
+
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        pd.DataFrame(summary).to_excel(xw, sheet_name="Summary", index=False)
+        for cn in cfg["contrasts"]:
+            pretty = cn.replace("_vs_", " vs ")
+            fulls[cn].to_excel(xw, sheet_name=f"All {pretty}", index=False)
+            sigs[cn].to_excel(xw, sheet_name=f"Significant {pretty}", index=False)
+        rb = (pd.concat(robust, ignore_index=True) if robust
+              else pd.DataFrame(columns=["contrast"]))
+        rb.to_excel(xw, sheet_name="Shared across 3 analyses", index=False)
+        # One row is one protein-CONTRAST result. A protein significant in two
+        # contrasts occupies two rows, so the row count is not a protein count.
+        if len(rb):
+            tally = (rb.groupby("protein")
+                     .agg(contrasts=("contrast", lambda c: ", ".join(sorted(c))),
+                          n_contrasts=("contrast", "nunique"),
+                          gene=("gene", "first"),
+                          description=("description", "first"),
+                          coverage=("coverage category", "first"),
+                          PI_exclusion=("PI biological exclusion", "first"))
+                     .reset_index()
+                     .sort_values(["n_contrasts", "protein"], ascending=[False, True]))
+            tally.to_excel(xw, sheet_name="Shared - unique proteins", index=False)
+        pd.DataFrame({"note": [
+            "COUNTING. One row of a contrast sheet is one protein-CONTRAST "
+            "result, not one protein. A protein significant in two contrasts "
+            "appears twice. 'Shared - unique proteins' collapses the shared set "
+            "to one row per protein and says which contrasts it came from.",
+            "The seven overlap classes are EXCLUSIVE. A sensitivity count is "
+            "therefore not the sum of two of them - see the '»' rows of the "
+            "Summary sheet, which state each one directly.",
+            "'Shared across all three' means the three analyses of this one "
+            "dataset agree. It is not a robustness or validation claim.",
+            "Every statistic is the named method's own output, read from "
+            "results/two_by_two/integrated_per_protein.csv.gz. Nothing is "
+            "recomputed, re-corrected or filtered here.",
+            f"Significance is q < {thr:g} throughout, each method against its own "
+            "q-value. A protein a method could not estimate is marked 'not "
+            "estimable' and is never counted as not significant.",
+            "Coverage categories are mutually exclusive and are counted on "
+            "observed raw intensities, never on imputed values. Sparse "
+            "measurement describes the evidence, not the truth of a result.",
+            "The PI biological exclusion list and the contrast-specific >=3/5 "
+            "coverage rule are annotations in this workbook. Neither was applied "
+            "as a filter before any statistic was computed or plotted.",
+            "Agreement between three computational analyses of the same dataset "
+            "is not independent experimental validation, and the three are not "
+            "independent of each other: two share a model and two share a "
+            "normalisation reference.",
+            "cc+proDA (common-reference normalisation with proDA) is carried as a "
+            "supplementary sensitivity column; it is not in the three-panel figure.",
+        ]}).to_excel(xw, sheet_name="Read me", index=False)
+    return path

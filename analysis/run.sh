@@ -8,6 +8,8 @@
 #   stage 4b contrast filtering     -> results/filtering/{contrast,refit}
 #   stage 7  the 2x2 (needs both)  -> results/two_by_two
 #   stage 5  figures                 -> results/figures/{main,supplementary,filtering}
+#   stage 8  method comparison       -> results/figures/method_comparison,
+#                                       results/method_comparison
 #   stage 6  PRONE export            -> results/prone_export
 #
 # Stage 3 needs R with Bioconductor proDA (environment-r.yml). Point
@@ -37,6 +39,8 @@ echo "== 4b contrast filtering ==" ; "$PYTHON" 04b_contrast_filtering.py "$CONFI
 echo "== 7 the 2x2 =="             ; "$TBT_PY" 07_two_by_two.py   "$CONFIG"
 echo "== 7b compare =="            ; "$PYTHON" 07b_two_by_two_compare.py "$CONFIG"
 echo "== 5 figures =="             ; "$PYTHON" 05_figures.py       "$CONFIG"
+# Stage 8 only reads stage 7's tables and redraws them; it fits nothing.
+echo "== 8 method comparison =="   ; "$PYTHON" 08_method_comparison.py "$CONFIG"
 # Hand-off for the external PRONE normalisation benchmark; not part of the analysis
 # chain, so it is cheap and always run.
 echo "== 6 PRONE export =="        ; "$PYTHON" 06_export_prone.py  "$CONFIG"

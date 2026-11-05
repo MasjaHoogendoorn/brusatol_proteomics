@@ -8,10 +8,16 @@ replaces that rule with a per-contrast one and reports what changes.
 
 Two analyses are kept strictly apart, because they answer different questions:
 
-  the filtered analysis  Filter the shipped ProteoFlux results. Fold changes, p-values and
-              the model are ProteoFlux's own and are NOT recomputed; only the BH
-              correction is re-applied inside each new testing universe.
+  the descriptive analysis
+              Filter the shipped ProteoFlux results. The fold changes, p-values,
+              BH q-values and the model are ProteoFlux's own and are NOT
+              recomputed: the filter changes only which proteins are reported.
+              This is the CURRENT definition, and the one S5 and F3 draw
+              (`q_original`, `significant_original_q`).
               -> which published results meet the new coverage requirement.
+              `q_recomputed` / `significant_recomputed_bh` re-apply BH inside
+              each new testing universe. EXPLORATORY sensitivity check only,
+              retained for reference and drawn in no figure.
 
   the refit  Refit: normalisation, lc_conmed imputation and limma are redone on
               the filtered protein set and on the two conditions' samples alone,
@@ -127,7 +133,9 @@ def main(argv: list[str]) -> int:
     rescued.to_csv(out / "rescued_proteins.csv", index=False)
 
     # ----------------------------------------------------------------- #
-    # 2 - the filtered analysis: filter the shipped results, re-apply BH per universe
+    # 2 - the descriptive analysis: filter the shipped results, statistics untouched.
+    #     significant_original_q is the current headline; the recomputed-BH
+    #     columns beside it are an exploratory sensitivity check.
     # ----------------------------------------------------------------- #
     a_rows, a_long = [], []
     for cn in contrasts:
@@ -323,11 +331,16 @@ def report(cfg, a, out, comparison, analysis_a, analysis_b, rescued, norm, recon
     w("\n## 1 Global versus contrast-specific coverage\n")
     w(comparison.to_markdown(index=False))
 
-    w("\n\n## 2 the filtered analysis - filtering the shipped ProteoFlux results\n")
-    w("Fold changes, p-values and the model are ProteoFlux's own. Only BH is "
-      "re-applied, inside each strategy's testing universe. "
-      f"`significant_q_and_fc` additionally requires |log2 fold change| >= {fcthr:g}; "
-      "the q-only column is kept because the published hit list is q-only.\n")
+    w("\n\n## 2 the descriptive analysis - filtering the shipped ProteoFlux results\n")
+    w("**Current definition.** Fold changes, p-values, BH q-values and the model are "
+      "ProteoFlux's own and are not recomputed; the filter changes only which "
+      "proteins are reported. `significant_original_q` is therefore the headline "
+      "column, and it is what S5 and F3 draw.\n\n"
+      "**Exploratory, not current.** `significant_recomputed_bh` re-applies "
+      "Benjamini-Hochberg to the original p-values inside each strategy's testing "
+      "universe, and `significant_q_and_fc` is that column plus "
+      f"|log2 fold change| >= {fcthr:g}. Both are kept as a sensitivity check on the "
+      "multiple-testing correction and are drawn in no figure.\n")
     w(analysis_a.to_markdown(index=False))
 
     if analysis_b is not None:

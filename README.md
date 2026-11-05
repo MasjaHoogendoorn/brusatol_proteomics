@@ -19,10 +19,11 @@ inputs ─► 1 validate + QC ─► 2 preprocessing ─► 3 differential ─�
 | 1 | `01_validate_qc.py` | Do the two exports agree, what settings produced them, and what evidence sits behind each statistic? | `results/validation`, `results/qc` |
 | 2 | `02_preprocessing.py` | How much do effects depend on the normalisation reference, and how much of the WT/A/B separation is a property of missingness? | `results/preprocessing`, `results/differential/input` |
 | 3 | `03_differential.py` + `proda_fit.R` | Which differences survive a model that treats missing values as unknown? | `results/differential` |
-| 4 | `04_filtering.py` | Does restricting the protein set change the normalisation, and is missingness explained by abundance? | `results/filtering` |
-| 4b | `04b_contrast_filtering.py` + `pf_refit.py` | Per-contrast coverage instead of a global one: what is rescued, and what survives refitting with ProteoFlux's own code? | `results/filtering/{contrast,refit}` |
-| 7 | `07_two_by_two.py` + `07b_two_by_two_compare.py` | Normalisation reference x inference method, as a controlled 2x2 on one fixed protein set: all·impute (the delivered analysis), cc·impute, all·proDA, cc·proDA. | `results/two_by_two` |
+| 4 | `04_filtering.py` | Does restricting the protein set change the normalisation, and is missingness explained by abundance? Its **global** >=3/5-in-every-condition coverage rule is superseded by stage 4b for the differential result; the normalisation and missingness evidence remains current. | `results/filtering` |
+| 4b | `04b_contrast_filtering.py` + `pf_refit.py` | **The current filtering stage.** Per-contrast coverage (>=3/5 in both compared conditions): what is rescued, which published results survive descriptively, and what survives refitting with ProteoFlux's own code. | `results/filtering/{contrast,refit}` |
+| 7 | `07_two_by_two.py` + `07b_two_by_two_compare.py` | Normalisation reference x inference method, as a controlled 2x2 on one fixed protein set: all·impute (**A**, the delivered analysis), cc·impute (**B**), all·proDA (**C**), cc·proDA (**D**). All four use the same 3582 protein groups, the same 15 runs and one three-condition design; coverage and the PI exclusions annotate the output and filter nothing. | `results/two_by_two` |
 | 5 | `05_figures.py` | — | `results/figures/{main,supplementary,filtering,two_by_two}` |
+| 8 | `08_method_comparison.py` | The delivered analysis against two alternatives, per contrast, for discussion: why does Biozentrum report so many more significant proteins than proDA, and what survives all three? Redraws stage 7's tables; fits nothing. | `results/figures/method_comparison`, `results/method_comparison` |
 | 6 | `06_export_prone.py` | Hand-off: the unprocessed intensities for the external PRONE normalisation benchmark. | `results/prone_export` |
 
 Two modules hold everything reusable: **`pfx.py`** (loading, alignment, every scientific
@@ -48,7 +49,7 @@ PRODA_LOO=1 ./run.sh            # tests, then every stage (~20 min, mostly proDA
 On SciCore: `sbatch analysis/submit_hpc.sbatch`. Point it at a different dataset by
 editing `analysis/config.yaml`, or pass another config: `./run.sh my_config.yaml`.
 
-Tests alone: `python -m pytest tests -q` (124 checks on data alignment, scientific
+Tests alone: `python -m pytest tests -q` (checks on data alignment, scientific
 calculations, filter matching, normalisation offsets, plotting categories, the PRONE
 export and the reproducibility control).
 
@@ -107,18 +108,50 @@ and 600-dpi PNG with editable text. Captions are in `results/figures/FIGURES.md`
 `S1_correlation`, `S2_detection`, `S3_normalisation`, `S4_significance_vs_evidence`,
 `S5_filtered_volcano_grid`, `S6_refit_volcano_grid`.
 
-`S5` also has a hover-enabled companion at `results/figures/interactive/S5_filtered_volcano_grid.html` — one
+**S5 and S6 are two different objects and are never mixed.**
+
+| | What it does | Statistics shown |
+|---|---|---|
+| `S5` | *Descriptive.* Contrast-specific >=3/5 coverage, optionally plus the PI exclusions, applied to the delivered ProteoFlux results. The filter changes only which proteins are drawn. | ProteoFlux's own log2FC, p and BH q-value. **Nothing recomputed; BH is not re-applied.** |
+| `S6` | *Refit.* Proteins are filtered **before** normalisation, `lc_conmed` imputation and the limma fit, which are then redone on the contrast's own ten runs with ProteoFlux v1.10.4's code. | New estimates. Not filtered original results. |
+
+Re-applying BH inside each smaller testing universe is a third thing. It is an
+**exploratory sensitivity check**, kept as the `q_recomputed` /
+`significant_recomputed_bh` columns of `analysis_a_by_strategy.csv` and
+`analysis_a_per_protein.csv.gz`, and it is drawn in no figure.
+
+`S5` has a hover-enabled companion at `results/figures/interactive/S5_filtered_volcano_grid.html` — one
 self-contained 10 MB file, no network needed. Hovering a point gives the protein and gene,
-its description, the observed counts in WT/A/B, the fold change, both q-values and whether
-the biological exclusion list matched it. It is for exploration; the static S5 is the figure of record.
+its description, the observed counts in WT/A/B, the fold change, the ProteoFlux q-value and
+whether the biological exclusion list matched it. It is for exploration; the static S5 is
+the figure of record.
 
 `results/figures/interactive/proteoflux_biozentrum_volcano_filter_comparison.html` is
-the same grid drawn with ProteoFlux's delivered statistics only — its own fold changes
-and its own q-values, nothing recomputed, the filter changing only which proteins are
-shown. Use it to ask which published results survive a coverage rule; use S5 to ask what
-a filtered analysis would conclude. Its exact contents are also written beside it as
+the same grid under the same definition — ProteoFlux's delivered fold changes and
+q-values, nothing recomputed, the filter changing only which proteins are shown. Since S5
+became descriptive the two pages carry identical statistics; this one is kept as the
+explicitly-named standalone copy and has a hand-edited title, so a rebuild leaves it
+alone. Its exact contents are also written beside it as
 `proteoflux_biozentrum_volcano_filter_comparison.xlsx` — one row per plotted point, with a
 test asserting the sheet and the figure agree panel by panel.
+
+**Method comparison — stage 8, three contrasts, one design**
+
+`results/figures/method_comparison/biozentrum_normalization_proda_comparison_<contrast>.{pdf,svg,png,html}`
+puts three of the 2x2's four analyses side by side: Biozentrum (A), common-reference
+normalisation (B) and proDA (C). Five panels — three volcanoes, an UpSet of the seven
+significance combinations, and the measurement-coverage composition of each hit list.
+`A_vs_WT` is the primary figure; the other two are supplementary. The fourth analysis,
+common-reference + proDA (D), is carried in the hover and the workbook as a sensitivity
+column and is deliberately not in the three-panel figure.
+
+Every statistic is the named method's own. Nothing is recomputed, no BH is re-applied,
+no protein is filtered before plotting, and the PI exclusions and the >=3/5 coverage rule
+annotate only. A protein a method could not estimate is absent from that method's panel
+and is labelled `not estimable` rather than drawn at zero. Captions are in
+`results/figures/method_comparison/CAPTIONS.md`; the full tables, the seven overlap
+classes and the robust candidates are in
+`results/method_comparison/method_comparison.xlsx`.
 
 `results/figures/interactive/two_by_two.html` is a one-page interactive summary of the
 2x2 — the counts, the fold-change agreement, the hit-list composition and the 16 robust
@@ -132,7 +165,7 @@ Each supports a claim made in the main set rather than making one of its own.
 |---|---|
 | `F1_normalisation` | Coverage filtering moves the normalisation reference by condition; biological exclusions leave it unchanged. |
 | `F2_missingness` | Detection probability rises with abundance, and condition A detects least at matched abundance. |
-| `F3_differential` | Filtering and refitting, not the multiple-testing correction, remove almost all of the reported differences. |
+| `F3_differential` | Filtering the published results removes a minority of the hits; refitting after filtering removes almost all of them. |
 
 Each headline is re-derived from the analysis tables by `tests/test_figures.py`
 and the test fails if it stops being true. The full 3x4 volcano grids behind F3
@@ -164,12 +197,19 @@ Full argument in `analysis/reports/`; start with `03_differential_reanalysis.md`
   the A runs lack a low-abundance tail. The A vs WT shift moves from −0.38 to +0.08 log2
   under a shared-protein reference.
 - **A coverage filter changes the conclusion; the PI's biological exclusion list does
-  not.** Requiring 3 observations in every condition cuts the protein set to 2802 and the
-  A vs WT significant count from 1103 to 408 (B vs WT 282 to 8), and it shifts the
+  not.** Requiring 3 observed values in **both conditions of each contrast** leaves 2813
+  protein groups for A vs WT, 3213 for B vs WT and 2804 for A vs B, and of the published
+  hits it retains 637 of 1103 (A vs WT), 53 of 282 (B vs WT) and 271 of 641 (A vs B) —
+  ProteoFlux's own q-values throughout, nothing re-corrected
+  (`results/filtering/contrast/analysis_a_by_strategy.csv`). Filtering also shifts the
   per-run normalisation offsets condition-specifically — A up by a median 0.28 log2 while
-  WT and B move down — so ProteoFlux fold changes cannot be reused on a filtered set. The
-  20 biological rules match 152 proteins, move no offset by more than 0.031 log2, and
-  change no fold change by more than 0.1 log2.
+  WT and B move down — so ProteoFlux fold changes cannot be reused on a *refitted*
+  filtered set; that is what S6 is for. The 20 biological rules match 152 proteins, move
+  no offset by more than 0.031 log2, and change no fold change by more than 0.1 log2.
+  *(Historical: the earlier global rule — 3 observations in every one of the three
+  conditions — left 2802 proteins and 633 of the A vs WT hits, 408 after re-applying BH
+  inside that universe. Kept in `results/filtering/differential_by_strategy.csv` for
+  comparison; superseded by the contrast-specific rule above.)*
 - **Missingness tracks abundance.** Of proteins seen in at most 2 of 5 runs of a
   condition, 84–93% are low-abundance in the other two conditions. Only 32 proteins are
   absent from one condition while fully observed in both others, and none of those are

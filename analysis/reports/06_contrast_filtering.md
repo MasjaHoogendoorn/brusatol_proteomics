@@ -2,8 +2,10 @@
 
 Scientific assessment, stages `04b_contrast_filtering.py` and `pf_refit.py`.
 Tables in `results/filtering/contrast/` and `results/filtering/refit/`, figures
-F4 and F5. The global-filter results of report 05 are kept unchanged for
-comparison.
+**S5** (descriptive) and **S6** (refit) in `results/figures/supplementary/`,
+summarised by F3 in `results/figures/filtering/`. The global-filter results of
+report 05 are kept unchanged for comparison and are superseded by this report
+for the differential result.
 
 **The rule.** A protein is eligible for a contrast when it has at least 3
 observed values in *each of that contrast's two conditions*, counted on
@@ -26,13 +28,29 @@ Report 05 established that filtering the protein set changes the normalisation,
 so "the old results with rows deleted" is not the same object as "an analysis of
 the filtered set". Both are reported, and they are never mixed in one panel.
 
-**Filtered (same model)** filters the shipped results. Fold changes, p-values and the model
-are ProteoFlux's own; only BH is re-applied inside each new testing universe.
-It answers *which published results meet the new coverage requirement*.
+**Descriptive filtering** filters the shipped results. The fold changes, p-values,
+BH q-values and the model are ProteoFlux's own and **none of them is recomputed**:
+the filter changes only which proteins are reported. It answers *which published
+results meet the new coverage requirement*. This is the current definition, it is
+what S5 and F3 draw, and its column is `significant_original_q`.
 
-**Refit after filtering** refits: median equalisation, `lc_conmed` imputation and the limma
-eBayes fit are redone on the filtered protein set and on the contrast's own ten
-runs. It answers *what an analysis built for this comparison concludes*.
+Re-applying BH inside each smaller testing universe is a **third** object, not
+this one. It is an exploratory sensitivity check on the multiple-testing
+correction, kept as `q_recomputed` / `significant_recomputed_bh`, and it is drawn
+in no figure. Where the two differ, the descriptive counts are the ones to quote:
+
+| contrast | published | descriptive, filtered | *(exploratory: BH re-applied)* |
+|---|---|---|---|
+| A vs WT | 1103 | **637** | *415* |
+| B vs WT | 282 | **53** | *22* |
+| A vs B | 641 | **271** | *13* |
+
+**Refit after filtering** refits: proteins are removed **before** median
+equalisation, `lc_conmed` imputation and the limma eBayes fit, which are then
+redone on the filtered protein set and on the contrast's own ten runs. These are
+**new statistical estimates, not filtered original results**, and must never be
+labelled as the original Biozentrum analysis. It answers *what an analysis built
+for this comparison concludes*.
 
 ### The refit is ProteoFlux, not an imitation of it
 
@@ -122,20 +140,21 @@ not merely more permissive for B vs WT — it is also less distorting.
 
 ### Which differential-abundance results remain supported after refitting?
 
-| contrast | filtered, same model | refit | in both |
+| contrast | descriptive, filtered (S5) | refit (S6) | in both |
 |---|---|---|---|
-| A vs WT | 415 | **15** | 15 |
-| B vs WT | 22 | **14** | 12 |
-| A vs B | 13 | **25** | 9 |
+| A vs WT | 637 | **15** | 15 |
+| B vs WT | 53 | **14** | 14 |
+| A vs B | 271 | **25** | 21 |
 
-Under the stricter combined strategy the refit gives 11 / **0** / 13.
+Under the stricter combined strategy the refit gives 11 / **0** / 13, against a
+descriptive 615 / 36 / 260.
 
-Three observations. First, the filtered and the refitted analysis disagree by a factor of
-~28 for A vs WT: filtering the old results is far more permissive than redoing
-the analysis, and the former should not be presented as a filtered result.
-Second, every one of the 15 refit hits for A vs WT is also in the filtered analysis, so the
-refit is a strict subset there; for A vs B it is not (16 of 25 are new), again
-because the pairwise prior differs. Third, **B vs WT drops to zero** once the
+Three observations. First, the two disagree by a factor of ~42 for A vs WT:
+reporting the old results with rows deleted is far more permissive than redoing
+the analysis, and the former must not be presented as a filtered *analysis*.
+Second, every refit hit for A vs WT and for B vs WT is also in the descriptive
+set, so the refit is a strict subset there; for A vs B it is not (4 of 25 are
+new), because the pairwise prior differs. Third, **B vs WT drops to zero** once the
 biological exclusions are also applied, so the 14 hits are not robust to that
 choice and should be treated as provisional.
 
@@ -146,13 +165,19 @@ that pass the A vs WT filter, and changing only the model:
 
 | fit | residual df | prior df | prior variance | q < 0.05 | and \|log2FC\| >= 1 |
 |---|---|---|---|---|---|
-| published p-values, BH on 2813 (**S5**) | 12 | 2.05 | 0.1008 | **415** | 215 |
+| published q-values, filter only (**S5**) | 12 | 2.05 | 0.1008 | **637** | 254 |
+| *published p-values, BH re-applied on 2813* | *12* | *2.05* | *0.1008* | *415* | *215* |
 | refit, same 15 runs, 3-condition prior | 12 | 6.14 | 0.1551 | **47** | 41 |
 | refit, 10 runs, pairwise prior (**S6**) | 8 | 6.71 | 0.2051 | **15** | 15 |
 
-Every row tests the same 2813 proteins. The step from 415 to 47 changes nothing
-but the matrix the p-values were computed on, and it removes seven eighths of
-the hits; the pairwise design then accounts for 47 to 15.
+Every row tests the same 2813 proteins. The first row is what S5 draws: the
+delivered q-values, with the filter removing proteins and nothing else. The
+second is the exploratory BH re-correction, in italics because it is a
+sensitivity check and is drawn in no figure; it is the correct row for isolating
+the correction, and it shows the correction alone accounts for 637 to 415. The
+step from 415 to 47 changes nothing but the matrix the p-values were computed
+on, and it removes seven eighths of what remains; the pairwise design then
+accounts for 47 to 15.
 
 The mechanism is the empirical-Bayes prior, and the diagnostic is `df_prior`.
 In the published fit it is **2.05** with a prior variance of 0.10 — limma has
@@ -182,9 +207,9 @@ leaves a prior estimated from the two noisier conditions.
 Significance now requires q < 0.05 **and** |log2 fold change| >= 1; the q-only
 count is kept in every table because the published ProteoFlux list is q-only.
 The threshold matters where the hits are weak and barely at all where they are
-not: A vs WT S5 falls 415 -> 215, while S6 stays 15 -> 15 and A vs WT combined
+not: A vs WT S5 falls 637 -> 254, while S6 stays 15 -> 15 and A vs WT combined
 stays 11 -> 11. In other words every protein the refit calls significant already
-exceeds two-fold, whereas half of what the filtered analysis retains does not.
+exceeds two-fold, whereas most of what the descriptive filter retains does not.
 
 The surviving hits are substantial in size (median |log2FC| 1.5–1.7, i.e.
 ~3-fold), consistent with report 03's finding that this design can only resolve

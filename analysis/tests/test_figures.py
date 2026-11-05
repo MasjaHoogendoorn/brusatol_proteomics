@@ -19,6 +19,9 @@ SUPP = ["S1_correlation", "S2_detection", "S3_normalisation",
         "S4_significance_vs_evidence", "S5_filtered_volcano_grid",
         "S6_refit_volcano_grid"]
 FILT = ["F1_normalisation", "F2_missingness", "F3_differential"]
+# stage 8: one per contrast, named for what they compare
+CMP = [f"biozentrum_normalization_proda_comparison_{c}"
+       for c in ("A_vs_WT", "B_vs_WT", "A_vs_B")]
 TBT = ["T1_normalisation_reference", "T2_foldchange_agreement",
        "T3_significance_composition"]
 SUBDIR = {**{s: "main" for s in MAIN},
@@ -56,13 +59,19 @@ def test_palette_contract_holds(cfg):
 def test_every_data_colour_is_okabe_ito(cfg):
     f = cfg["figures"]
     used = set(f["condition_colors"].values()) | set(f["coverage_colors"].values())
-    assert {c.upper() for c in used} <= F.OKABE_ITO
+    # NEUTRAL_INK is Okabe-Ito's "black" printed as charcoal; the module
+    # docstring and check_palette both allow it, and WT uses it.
+    assert {c.upper() for c in used} <= (F.OKABE_ITO | F.NEUTRAL_INK)
 
 
 def test_conditions_keep_their_meaning(cfg):
-    """WT black, A blue, B orange - fixed across the whole project."""
+    """WT charcoal, A blue, B orange - fixed across the whole project.
+
+    WT is Okabe-Ito's first entry rendered as charcoal #2B2B2B rather than pure
+    black: one value, used everywhere, so no figure can drift back to #000000.
+    """
     assert cfg["figures"]["condition_colors"] == {
-        "WT": "#000000", "A": "#0072B2", "B": "#E69F00"}
+        "WT": "#2B2B2B", "A": "#0072B2", "B": "#E69F00"}
 
 
 def test_coverage_does_not_reuse_a_condition_hue(cfg):
@@ -161,7 +170,7 @@ def test_every_figure_has_a_caption(figdir):
 def test_no_figure_outside_the_declared_sets(figdir):
     """Keeps the collection from creeping back up."""
     found = {p.stem for p in figdir.rglob("*.pdf")}
-    declared = set(MAIN + SUPP + FILT + TBT)
+    declared = set(MAIN + SUPP + FILT + TBT + CMP)
     assert found <= declared, f"unexpected figures: {sorted(found - declared)}"
     assert set(MAIN + SUPP) <= found, f"missing figures: {sorted(set(MAIN+SUPP) - found)}"
 
@@ -208,23 +217,62 @@ def test_f2_headline_detection_rises_with_abundance_and_a_is_lowest(cfg):
             f"A is not below {c} in the lower deciles"
 
 
-def test_f3_headline_filtering_not_the_correction_removes_the_hits(cfg):
-    """'Filtering and refitting, not the multiple-testing correction, remove
-    almost all of the reported differences.'"""
+def test_f3_headline_the_refit_not_the_filter_removes_almost_all_the_hits(cfg):
+    """'Filtering the published results removes a minority of the hits;
+    refitting after filtering removes almost all of them.'
+
+    Re-derived from the tables the figure is drawn from, in the CURRENT
+    descriptive definition: ProteoFlux's own q-values, never re-corrected.
+    """
     d = cfg["output_dir"] / "filtering" / "contrast"
     if not (d / "analysis_a_by_strategy.csv").exists():
         pytest.skip("contrast tables not built")
     a = pd.read_csv(d / "analysis_a_by_strategy.csv")
+    if not (d / "analysis_b_by_strategy.csv").exists():
+        pytest.skip("refit tables not built")
+    b = pd.read_csv(d / "analysis_b_by_strategy.csv")
     for cn in cfg["contrasts"]:
-        row = a[(a.contrast == cn) & (a.strategy == "coverage")].iloc[0]
         published = int(a[(a.contrast == cn)
-                          & (a.strategy == "original")].significant_recomputed_bh.iloc[0])
-        removed = int(row.lost_by_removal)
-        recorrected = published - removed - int(row.significant_recomputed_bh)
-        assert removed > recorrected, (
-            f"{cn}: BH recorrection ({recorrected}) removes more than filtering "
-            f"({removed}), so the headline is wrong")
-        assert int(row.gained_by_smaller_universe) == 0
+                          & (a.strategy == "original")].significant_original_q.iloc[0])
+        filtered = int(a[(a.contrast == cn)
+                         & (a.strategy == "coverage")].significant_original_q.iloc[0])
+        refit = int(b[(b.contrast == cn)
+                      & (b.strategy == "coverage")].significant_refit.iloc[0])
+        assert filtered > 0.1 * published, (
+            f"{cn}: descriptive filtering leaves {filtered}/{published}, which is not "
+            "'a minority removed'")
+        assert refit < 0.1 * published, (
+            f"{cn}: the refit leaves {refit}/{published}, which is not 'almost all "
+            "removed'")
+        assert refit < filtered, f"{cn}: the refit is not the stricter step"
+
+
+def test_the_descriptive_filtering_does_not_recompute_any_statistic(cfg):
+    """Decision: S5/F3 keep ProteoFlux's log2FC, p and q unchanged.
+
+    The published row must be the published result exactly, and every retained
+    protein's q must be its original q, filter or no filter.
+    """
+    d = cfg["output_dir"] / "filtering" / "contrast"
+    if not (d / "analysis_a_per_protein.csv.gz").exists():
+        pytest.skip("contrast tables not built")
+    long = pd.read_csv(d / "analysis_a_per_protein.csv.gz", dtype={"protein_id": str})
+    base = long[long.strategy == "original"].set_index(["protein_id", "contrast"])
+    for s in ["coverage", "biology", "combined"]:
+        t = long[long.strategy == s].set_index(["protein_id", "contrast"])
+        j = t.index
+        assert np.allclose(t.log2fc, base.loc[j].log2fc, equal_nan=True), f"{s}: log2FC moved"
+        assert np.allclose(t.pvalue, base.loc[j].pvalue, equal_nan=True), f"{s}: p moved"
+        assert np.allclose(t.q_original, base.loc[j].q_original, equal_nan=True), \
+            f"{s}: q_original moved"
+    a = pd.read_csv(d / "analysis_a_by_strategy.csv")
+    thr = float(cfg["qvalue_threshold"])
+    for cn in cfg["contrasts"]:
+        for s in ["original", "coverage", "biology", "combined"]:
+            t = long[(long.contrast == cn) & (long.strategy == s) & long.retained]
+            row = a[(a.contrast == cn) & (a.strategy == s)].iloc[0]
+            assert int((t.q_original < thr).sum()) == int(row.significant_original_q), \
+                f"{cn}/{s}: significant_original_q does not match the per-protein table"
 
 
 # --------------------------------------------------------------------------- #
@@ -243,7 +291,7 @@ def interactive(cfg):
         cfg,
         pd.read_csv(d / "analysis_a_per_protein.csv.gz", dtype={"protein_id": str}),
         pd.read_csv(d / "integrated_results.csv.gz", dtype={"protein_id": str}),
-        pfx)
+        pfx, q_col="q_original", published_only=True, title_key="s5_companion")
 
 
 def _panel_traces(fig, r, c, ncol=4):
@@ -252,15 +300,20 @@ def _panel_traces(fig, r, c, ncol=4):
 
 
 def test_interactive_panels_hold_exactly_the_tested_proteins(cfg, interactive):
-    tab = pd.read_csv(cfg["output_dir"] / "filtering" / "contrast"
-                      / "analysis_a_by_strategy.csv")
+    d = cfg["output_dir"] / "filtering" / "contrast"
+    tab = pd.read_csv(d / "analysis_a_by_strategy.csv")
+    long = pd.read_csv(d / "analysis_a_per_protein.csv.gz", dtype={"protein_id": str})
+    thr, fcthr = float(cfg["qvalue_threshold"]), float(cfg["log2fc_threshold"])
     for r, cn in enumerate(cfg["contrasts"]):
         for c, s in enumerate(STRATEGY_ORDER):
             tr = _panel_traces(interactive, r, c)
             row = tab[(tab.contrast == cn) & (tab.strategy == s)].iloc[0]
             assert sum(len(t.x) for t in tr) == int(row.testing_universe), f"{cn}/{s}"
             sig = sum(len(t.x) for t in tr if not t.name.startswith("not"))
-            assert sig == int(row.significant_q_and_fc), f"{cn}/{s}"
+            # the published q-value, not the exploratory recomputed one
+            t = long[(long.contrast == cn) & (long.strategy == s) & long.retained]
+            want = int(((t.q_original < thr) & (t.log2fc.abs() >= fcthr)).sum())
+            assert sig == want, f"{cn}/{s}: {sig} drawn significant, published q gives {want}"
 
 
 def test_interactive_uses_the_same_colour_rule_as_the_static_figure(cfg, interactive):

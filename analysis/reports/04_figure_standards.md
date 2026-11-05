@@ -25,7 +25,7 @@ Coverage therefore uses **one accent hue split by fill**, not a second hue:
 
 | Channel | Meaning | Values |
 |---|---|---|
-| Hue | condition, everywhere | WT `#000000`, A `#0072B2`, B `#E69F00` |
+| Hue | condition, everywhere | WT `#2B2B2B`, A `#0072B2`, B `#E69F00`. WT is Okabe-Ito's first entry printed as charcoal; it is the single project-wide value, pinned by a test. |
 | Fill + shape on one accent | observation coverage | both ≥3/5 black ●, weaker 1–2/5 `#CC79A7` ○, one 0/5 `#CC79A7` ◆ |
 | Red `#B02418` | annotation only (threshold lines) | never a data series |
 
@@ -185,6 +185,12 @@ All checks run by `test_figures_publication.py` (19 tests) and the verification 
 
 The three filtering figures were rebuilt rather than restyled. What follows is
 the reasoning, so the next person can disagree with it on the merits.
+
+> **Naming note.** "F1-F5" below are the *old* filtering figure names. In the
+> current set the three filtering figures are `F1_normalisation`,
+> `F2_missingness` and `F3_differential`, and the two volcano grids became the
+> supplementary `S5_filtered_volcano_grid` (descriptive) and
+> `S6_refit_volcano_grid` (refit).
 
 ## What was wrong
 

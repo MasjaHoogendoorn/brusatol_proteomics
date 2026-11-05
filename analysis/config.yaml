@@ -40,10 +40,19 @@ evidence:
 
 # Protein filtering rules. One place, so every stage and test agrees.
 filtering:
-  # Coverage: a protein must be measured in at least this many of 5 replicates
-  # in EVERY condition. Uses observed raw intensities, never imputed values.
-  # This deliberately removes proteins with strong condition-specific
-  # non-detection, which may be biologically real.
+  # Coverage: a protein must be measured in at least this many of 5 replicates.
+  # Uses observed raw intensities, never imputed values. This deliberately
+  # removes proteins with strong condition-specific non-detection, which may be
+  # biologically real.
+  #
+  # ONE threshold, read by TWO rules:
+  #   CURRENT   stage 4b: >= k in BOTH conditions of the contrast being tested.
+  #             The third condition is not consulted. This is the project's
+  #             filtering rule and the one S5, S6 and F3 use.
+  #   HISTORICAL stage 4: >= k in EVERY one of the three conditions at once.
+  #             Superseded for the differential result; its tables are kept for
+  #             comparison, and its normalisation/missingness analyses remain
+  #             current because 4b does not repeat them.
   min_observed_per_condition: 3
   # Biological exclusions come from the PI worksheet. Matching is against
   # PROTEIN_DESCRIPTIONS, case-insensitive, substring. Two rule kinds:
@@ -74,8 +83,13 @@ figures:
   #   python validate_palette.py "#000000,#0072B2,#E69F00" --figure-spec
   # Two separate locked scales; each is fixed across every panel it appears in.
   # WT is the reference condition, so it takes black.
+  # WT is Okabe-Ito's first entry ("black") printed as charcoal #2B2B2B: the
+  # same meaning, easier on the eye at 1.8 pt marker size, and still far from
+  # every chromatic hue in the set. `check_palette` allows it through
+  # NEUTRAL_INK. This is the project-wide value - no figure uses pure #000000
+  # for a condition.
   condition_colors:
-    WT: "#000000"
+    WT: "#2B2B2B"
     A:  "#0072B2"
     B:  "#E69F00"
   # DEPRECATED, kept so the historical figures (fig01-17) regenerate unchanged.

@@ -1,5 +1,13 @@
 # Protein filtering: what it changes and what it does not
 
+> **Status.** Sections 1 and 2 (normalisation, missingness) are **current** and are
+> not repeated in any later report. The coverage rule used throughout is the
+> **global** one — >= 3 observed in every one of the three conditions — which is
+> **superseded for the differential result** by the contrast-specific rule of
+> report 06. The differential counts below are retained for comparison, not as the
+> project's current filtering numbers; those are in report 06 and in
+> `results/filtering/contrast/analysis_a_by_strategy.csv`.
+
 Scientific assessment, stage `04_filtering.py`. Every number here is recomputed
 from `layers['lognorm']` and `layers['raw']` of the ProteoFlux v1.10.4 output by
 that stage; nothing was refitted and no ProteoFlux result was altered. Tables in

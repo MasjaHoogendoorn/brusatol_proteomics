@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Stage 4 - what protein filtering does to normalisation and to the results.
 
+SCOPE NOTE. The coverage rule here is GLOBAL: >= k observed in all three
+conditions at once. For the differential result that rule is SUPERSEDED by the
+contrast-specific rule of stage 4b, which is the current one; the counts in
+`differential_by_strategy.csv` are retained as the historical global-filter
+comparison and are not the project's current filtering numbers. What this stage
+establishes and 4b does not is the NORMALISATION and MISSINGNESS evidence
+(Analyses 1 and 2), which remains current.
+
 Two questions, in priority order:
   A  does excluding proteins change the normalisation factors, the abundance
      estimates and the differential results?
@@ -405,6 +413,11 @@ def _report(cfg, a, out, offsets, by_cond, fc_tab, recon, matches, excluded, mas
     w("")
 
     w("## Analysis 3 - differential abundance under filtering\n")
+    w("**Historical.** The coverage rule used here is the GLOBAL one (>= 3 observed in "
+      "all three conditions). It is superseded for the differential result by the "
+      "contrast-specific rule of stage 4b; these counts are kept for comparison. "
+      "The current descriptive numbers are in "
+      "`results/filtering/contrast/analysis_a_by_strategy.csv`.\n\n")
     w("Two separate things. `significant_original_q` simply counts which previously "
       "reported proteins survive the filter, with their original q-values untouched. "
       "`significant_recomputed_bh` re-applies Benjamini-Hochberg to the **original "
