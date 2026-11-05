@@ -102,12 +102,14 @@ def main(argv: list[str]) -> int:
         except ImportError:
             print("plotly absent; skipping the interactive companion to S5")
         else:
-            F.s5_interactive(
-                cfg, pfx.ensure_outdir(cfg, "figures/interactive"),
-                pd.read_csv(cdir / "analysis_a_per_protein.csv.gz",
-                            dtype={"protein_id": str}),
-                pd.read_csv(cdir / "integrated_results.csv.gz",
-                            dtype={"protein_id": str}), pfx)
+            idir = pfx.ensure_outdir(cfg, "figures/interactive")
+            alongs = pd.read_csv(cdir / "analysis_a_per_protein.csv.gz",
+                                 dtype={"protein_id": str})
+            amaster = pd.read_csv(cdir / "integrated_results.csv.gz",
+                                  dtype={"protein_id": str})
+            F.s5_interactive(cfg, idir, alongs, amaster, pfx)
+            # the same grid drawn with ProteoFlux's delivered statistics only
+            F.biozentrum_volcano_interactive(cfg, idir, alongs, amaster, pfx)
     else:
         print("contrast tables absent; skipping F3/S5/S6 (run 04b_contrast_filtering.py)")
 

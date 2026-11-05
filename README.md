@@ -112,6 +112,12 @@ self-contained 10 MB file, no network needed. Hovering a point gives the protein
 its description, the observed counts in WT/A/B, the fold change, both q-values and whether
 the biological exclusion list matched it. It is for exploration; the static S5 is the figure of record.
 
+`results/figures/interactive/proteoflux_biozentrum_volcano_filter_comparison.html` is
+the same grid drawn with ProteoFlux's delivered statistics only — its own fold changes
+and its own q-values, nothing recomputed, the filter changing only which proteins are
+shown. Use it to ask which published results survive a coverage rule; use S5 to ask what
+a filtered analysis would conclude.
+
 `results/figures/interactive/two_by_two.html` is a one-page interactive summary of the
 2x2 — the counts, the fold-change agreement, the hit-list composition and the 16 robust
 proteins, with the controls stated at the top. 5.9 MB, self-contained, built from the same

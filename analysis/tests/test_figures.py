@@ -314,3 +314,37 @@ def test_interactive_is_written_beside_the_static_figure(cfg):
         pytest.skip("interactive companion not built")
     head = p.read_text(errors="ignore")[:400000]
     assert "plotly" in head.lower(), "plotly.js is not embedded; the file needs a network"
+
+
+# --------------------------------------------------------------------------- #
+# the ProteoFlux-values-only volcano grid
+# --------------------------------------------------------------------------- #
+def test_biozentrum_volcano_uses_only_the_delivered_statistics(cfg):
+    """Coordinates, significance and hover must all be ProteoFlux's own, with
+    no re-corrected q-value anywhere in the file."""
+    pytest.importorskip("plotly")
+    p = (cfg["output_dir"] / "figures" / "interactive"
+         / "proteoflux_biozentrum_volcano_filter_comparison.html")
+    if not p.exists():
+        pytest.skip("not built")
+    h = p.read_text()
+    assert "as published" not in h, "the second q-value is back"
+    assert "customdata[7]" not in h, "the recomputed q is still wired into the hover"
+    assert h.count("Plotly.newPlot") == 1
+    d = cfg["output_dir"] / "filtering" / "contrast"
+    long = pd.read_csv(d / "analysis_a_per_protein.csv.gz", dtype={"protein_id": str})
+    fig = F.s5_interactive_figure(
+        cfg, long,
+        pd.read_csv(d / "integrated_results.csv.gz", dtype={"protein_id": str}),
+        pfx, q_col="q_original", published_only=True)
+    thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg["log2fc_threshold"])
+    for r, cn in enumerate(cfg["contrasts"]):
+        for c, s in enumerate(["original", "coverage", "biology", "combined"]):
+            axis = "x" + ("" if (r == 0 and c == 0) else str(r * 4 + c + 1))
+            tr = [t for t in fig.data if t.xaxis == axis]
+            t = long[(long.contrast == cn) & (long.strategy == s) & long.retained]
+            assert sum(len(x.x) for x in tr) == len(t), f"{cn}/{s}: wrong population"
+            sig = sum(len(x.x) for x in tr if not x.name.startswith("not"))
+            want = int(((t.q_original < thr) & (t.log2fc.abs() >= fcthr)).sum())
+            assert sig == want, f"{cn}/{s}: {sig} significant, published q gives {want}"

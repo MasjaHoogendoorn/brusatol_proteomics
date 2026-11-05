@@ -1590,8 +1590,15 @@ def _interactive_rows(cfg, long, pfx, q_col):
 
 
 def s5_interactive_figure(cfg, long, master, pfx, q_col="q_recomputed",
-                          strategies=("original", "coverage", "biology", "combined")):
-    """The 3x4 grid as a plotly figure. No file IO, so tests can check it."""
+                          strategies=("original", "coverage", "biology", "combined"),
+                          published_only=False):
+    """The 3x4 grid as a plotly figure. No file IO, so tests can check it.
+
+    `published_only` draws ProteoFlux's delivered statistics throughout: the
+    coordinates and the significance call are its own log2FC and q-value, and
+    the filter changes only which proteins appear. Nothing is re-corrected, so
+    the hover carries one q-value rather than two.
+    """
     from plotly.subplots import make_subplots
     import plotly.graph_objects as go
 
@@ -1645,6 +1652,13 @@ def s5_interactive_figure(cfg, long, master, pfx, q_col="q_recomputed",
                         "%{customdata[2]}<br>"
                         "observed  WT %{customdata[3]}/5 &nbsp; A %{customdata[4]}/5"
                         " &nbsp; B %{customdata[5]}/5<br>"
+                        "log2FC %{x:.2f} &nbsp; q %{customdata[6]:.2e}<br>"
+                        "%{customdata[8]}<extra></extra>"
+                        if published_only else
+                        "<b>%{customdata[0]}</b>  %{customdata[1]}<br>"
+                        "%{customdata[2]}<br>"
+                        "observed  WT %{customdata[3]}/5 &nbsp; A %{customdata[4]}/5"
+                        " &nbsp; B %{customdata[5]}/5<br>"
                         "log2FC %{x:.2f} &nbsp; q %{customdata[6]:.2e}"
                         " &nbsp; (as published %{customdata[7]:.2e})<br>"
                         "%{customdata[8]}<extra></extra>"),
@@ -1674,14 +1688,40 @@ def s5_interactive_figure(cfg, long, master, pfx, q_col="q_recomputed",
         font=dict(family="Arial, Helvetica, Liberation Sans, sans-serif", size=12),
         hoverlabel=dict(font_size=12, align="left"),
         legend=dict(groupclick="toggleitem", tracegroupgap=14, itemsizing="constant"),
-        title=dict(text="S5 &middot; contrast-specific filtering of the published "
-                        "ProteoFlux results, same model &mdash; interactive companion",
-                   x=0.01, xanchor="left", font=dict(size=15)),
+        title=dict(text=(
+            "ProteoFlux / Biozentrum volcanoes &mdash; which published results survive "
+            "each filter<br><span style='font-size:12px;color:#5A5A5A'>"
+            "Fold changes and q-values are ProteoFlux's own throughout; nothing is "
+            "recomputed. The filter changes only which proteins are shown.</span>"
+            if published_only else
+            "S5 &middot; contrast-specific filtering of the published ProteoFlux "
+            "results, same model &mdash; interactive companion"),
+            x=0.01, xanchor="left", font=dict(size=15)),
     )
     for a in fig.layout.annotations:
         if a.text in [CONTRAST_LABEL[s] for s in strategies]:
             a.font.size = 13
     return fig
+
+
+def biozentrum_volcano_interactive(cfg, out, long, master, pfx):
+    """ProteoFlux's delivered statistics only, filter by filter.
+
+    The question this answers is "which of the published results would survive
+    each coverage rule", so every coordinate and every significance call is
+    ProteoFlux's own. No Benjamini-Hochberg is re-applied and no model is
+    refitted, which is why the counts here exceed those in S5: S5 re-corrects
+    within each smaller testing universe, this does not.
+    """
+    fig = s5_interactive_figure(cfg, long, master, pfx, q_col="q_original",
+                                published_only=True)
+    path = out / "proteoflux_biozentrum_volcano_filter_comparison.html"
+    fig.write_html(str(path), include_plotlyjs=True, full_html=True,
+                   config={"displaylogo": False, "scrollZoom": True,
+                           "toImageButtonOptions": {"format": "png", "scale": 3}})
+    print(f"  {path.name}: {path.stat().st_size / 1e6:.1f} MB "
+          "(offline, ProteoFlux values only)")
+    return path
 
 
 def s5_interactive(cfg, out, long, master, pfx):
