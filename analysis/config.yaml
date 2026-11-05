@@ -141,3 +141,9 @@ figures:
   accent: "#009E73"
   # Annotation only: thresholds, guide lines, callouts. Never a data series.
   annotation_red: "#B02418"
+  # Titles for the interactive HTML pages. These are yours, not the code's:
+  # an empty or missing entry means no title is drawn, so nothing is imposed
+  # on a page you have styled yourself.
+  interactive_titles:
+    s5_companion: ""
+    biozentrum_volcano: ""
