@@ -22,6 +22,8 @@ FILT = ["F1_normalisation", "F2_missingness", "F3_differential"]
 # stage 8: one per contrast, named for what they compare
 CMP = [f"biozentrum_normalization_proda_comparison_{c}"
        for c in ("A_vs_WT", "B_vs_WT", "A_vs_B")]
+# stage 9: one detection heatmap per contrast
+DET = [f"detection_heatmap_{c}" for c in ("A_vs_WT", "B_vs_WT", "A_vs_B")]
 TBT = ["T1_normalisation_reference", "T2_foldchange_agreement",
        "T3_significance_composition"]
 SUBDIR = {**{s: "main" for s in MAIN},
@@ -170,7 +172,7 @@ def test_every_figure_has_a_caption(figdir):
 def test_no_figure_outside_the_declared_sets(figdir):
     """Keeps the collection from creeping back up."""
     found = {p.stem for p in figdir.rglob("*.pdf")}
-    declared = set(MAIN + SUPP + FILT + TBT + CMP)
+    declared = set(MAIN + SUPP + FILT + TBT + CMP + DET)
     assert found <= declared, f"unexpected figures: {sorted(found - declared)}"
     assert set(MAIN + SUPP) <= found, f"missing figures: {sorted(set(MAIN+SUPP) - found)}"
 

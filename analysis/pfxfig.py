@@ -3299,3 +3299,503 @@ def method_comparison_workbook(cfg, out, long, per_contrast, pfx):
             "supplementary sensitivity column; it is not in the three-panel figure.",
         ]}).to_excel(xw, sheet_name="Read me", index=False)
     return path
+
+
+# --------------------------------------------------------------------------- #
+# DETECTION HEATMAP (stage 9)                                                  #
+#                                                                              #
+# Exploratory coverage, not inference. One cell per (reference detected,       #
+# comparison detected) pair; every protein in the universe lands in exactly    #
+# one cell of each contrast.                                                   #
+#                                                                              #
+# Detection means a QUANTIFIED intensity in layers['raw'], i.e. np.isfinite.   #
+# That layer holds no exact zeros at all (verified: 0 of 53730 cells), so       #
+# "zero" and "missing" cannot be confused here - a value is either quantified  #
+# or NaN. Imputed values live in X and are never consulted.                    #
+# --------------------------------------------------------------------------- #
+DET_COLORBAR = "Number of proteins"
+
+
+def detection_cells(a, cfg, cn, pfx):
+    """Per-protein detection counts and heatmap cell for one contrast.
+
+    Returns a frame indexed by protein_id with the reference and comparison
+    counts. `pfx.observed_counts` is the single definition of "observed" in
+    this project and is reused rather than reimplemented.
+    """
+    comp, ref = pfx.contrast_conditions(cn)   # "A_vs_WT" -> comparison A, reference WT
+    obs = pfx.observed_counts(a, cfg["conditions"])
+    out = pd.DataFrame({
+        "protein_id": obs.index.to_numpy(),
+        "reference_condition": ref,
+        "comparison_condition": comp,
+        "detected_reference": obs[ref].to_numpy(dtype=int),
+        "detected_comparison": obs[comp].to_numpy(dtype=int),
+    })
+    out["n_replicates_reference"] = int((a.obs["CONDITION"].astype(str) == ref).sum())
+    out["n_replicates_comparison"] = int((a.obs["CONDITION"].astype(str) == comp).sum())
+    out["cell"] = (out.detected_reference.astype(str) + "," +
+                   out.detected_comparison.astype(str))
+    return out
+
+
+def detection_matrix(cells):
+    """Counts as a (comparison+1) x (reference+1) integer array, origin bottom-left."""
+    nr = int(cells.n_replicates_reference.iloc[0])
+    nc = int(cells.n_replicates_comparison.iloc[0])
+    M = np.zeros((nc + 1, nr + 1), dtype=int)
+    for y, x in zip(cells.detected_comparison, cells.detected_reference):
+        M[y, x] += 1
+    return M
+
+
+def detection_heatmap(cfg, out, man, cells, cn, pfx):
+    """Static detection heatmap: square cells, counts printed, log colour.
+
+    The colour scale is logarithmic and says so. A linear scale on this matrix
+    renders one cell dark and the other thirty-five indistinguishably pale,
+    which hides exactly the condition-specific patterns the figure exists to
+    show. The count is printed in every cell, so the exact value never depends
+    on reading a colour, and the colourbar is ticked in absolute counts.
+    """
+    M = detection_matrix(cells)
+    comp = cells.comparison_condition.iloc[0]
+    ref = cells.reference_condition.iloc[0]
+    nr, nc = M.shape[1] - 1, M.shape[0] - 1
+    cmap = sequential_cmap(cfg)
+    vmax = int(M.max())
+    norm = mpl.colors.LogNorm(vmin=1, vmax=max(vmax, 10))
+
+    fig, ax = plt.subplots(figsize=(fw(cfg, 0.72), fw(cfg, 0.60)))
+    shown = np.where(M > 0, M, np.nan)
+    im = ax.imshow(shown, origin="lower", cmap=cmap, norm=norm, aspect="equal",
+                   interpolation="nearest")
+    # an empty cell is a real result, not a gap in the figure: give it a tone
+    # of its own so the grid reads as complete
+    im.cmap.set_bad("#F2F2F2")
+
+    for y in range(nc + 1):
+        for x in range(nr + 1):
+            v = int(M[y, x])
+            if v == 0:
+                ax.text(x, y, "0", ha="center", va="center", fontsize=6,
+                        color="#B8B8B8")
+                continue
+            # automatic contrast: dark ink on pale cells, white on dark ones
+            rgba = cmap(norm(v))
+            light = rel_lum(mpl.colors.to_hex(rgba)) > 0.22
+            ax.text(x, y, f"{v}", ha="center", va="center", fontsize=6.6,
+                    color="#2B2B2B" if light else "white",
+                    fontweight="bold" if v == vmax else "normal")
+
+    ax.set_xticks(range(nr + 1)); ax.set_yticks(range(nc + 1))
+    ax.set_xlabel(f"Replicates detected in {ref}   (reference)", fontsize=8)
+    ax.set_ylabel(f"Replicates detected in {comp}   (comparison)", fontsize=8)
+    ax.set_xlim(-0.5, nr + 0.5); ax.set_ylim(-0.5, nc + 0.5)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    ax.tick_params(length=0)
+    ax.set_xticks(np.arange(-0.5, nr + 1, 1), minor=True)
+    ax.set_yticks(np.arange(-0.5, nc + 1, 1), minor=True)
+    ax.grid(which="minor", color="white", linewidth=1.1)
+    ax.tick_params(which="minor", length=0)
+
+    cb = fig.colorbar(im, ax=ax, fraction=0.040, pad=0.035, shrink=0.82,
+                      ticks=[1, 10, 100, 1000])
+    cb.set_label(f"{DET_COLORBAR}   (log colour scale)", fontsize=7.5)
+    cb.ax.tick_params(labelsize=6.5, length=2)
+    cb.ax.yaxis.set_major_formatter(mpl.ticker.ScalarFormatter())
+    cb.ax.minorticks_off()
+    cb.outline.set_visible(False)
+
+    total = int(M.sum())
+    headline(fig, f"{comp} vs {ref}: detection pattern of all {total} protein groups",
+             y=0.965)
+    fig.subplots_adjust(left=0.13, right=0.90, top=0.86, bottom=0.14)
+    save(fig, out, f"detection_heatmap_{cn}", cfg,
+         detection_caption(cells, M, cn, comp, ref, cfg), man)
+    return M
+
+
+def detection_caption(cells, M, cn, comp, ref, cfg):
+    """Caption built from the matrix that was drawn."""
+    nr, nc = M.shape[1] - 1, M.shape[0] - 1
+    total = int(M.sum())
+    return (
+        f"**{comp} vs {ref}: how often each protein group was detected, by condition.** "
+        f"Every one of the {total} protein groups in the analysis universe falls in "
+        f"exactly one cell. The horizontal axis counts the {ref} replicates in which "
+        f"the protein had a quantified intensity, the vertical axis the same for "
+        f"{comp}; there are {nr} {ref} and {nc} {comp} replicates. Detection means a "
+        f"quantified value in the unimputed intensity matrix (`layers['raw']`), which "
+        f"contains no zeros - a measurement is either quantified or absent - so no "
+        f"imputed or zero-filled value is counted as an observation. The colour scale "
+        f"is logarithmic, stated on the colourbar, because a linear scale leaves one "
+        f"cell dark and the rest indistinguishable; the exact count is printed in "
+        f"every cell, and cells with no proteins are left unfilled and marked 0. "
+        f"The corners are the condition-specific patterns: bottom-right is detected in "
+        f"every {ref} replicate and none of {comp} ({int(M[0, nr])} protein groups), "
+        f"top-left is detected in every {comp} replicate and none of {ref} "
+        f"({int(M[nc, 0])}), and top-right is detected throughout both "
+        f"({int(M[nc, nr])}). Bottom-left ({int(M[0, 0])}) is detected in neither of "
+        f"these two conditions; those groups were quantified in the third condition, "
+        f"which this contrast does not consult. This figure describes measurement "
+        f"coverage only. Non-detection by mass spectrometry is not evidence of "
+        f"biological absence - detection depends on abundance relative to the "
+        f"instrument's limit, and on run-to-run technical variation - and nothing "
+        f"here is a test of differential abundance.")
+
+
+def detection_table(a, cfg, cn, cells, stats, pfx):
+    """Everything the interactive table shows, one row per protein.
+
+    Intensities come from layers['raw'] and are left as None where the protein
+    was not detected - never zero, never imputed. Summary intensities are the
+    MEDIAN OF THE OBSERVED VALUES ONLY; a protein with no observation in a
+    condition gets None, not zero. Statistics are read from the 2x2's
+    integrated table and are None wherever that analysis could not estimate
+    them, so the page can say "Not estimable" rather than invent a number.
+    """
+    comp, ref = pfx.contrast_conditions(cn)
+    raw = pfx.matrices(a)["raw"]
+    cond = a.obs["CONDITION"].astype(str).to_numpy()
+    runs = np.array([s.split("_")[0] for s in a.obs_names.astype(str)])
+    ids = list(a.var_names.astype(str))
+    gene = a.var["GENE_NAMES"].astype(str).to_numpy() if "GENE_NAMES" in a.var else ids
+    desc = (a.var["PROTEIN_DESCRIPTIONS"].astype(str).to_numpy()
+            if "PROTEIN_DESCRIPTIONS" in a.var else np.array([""] * len(ids)))
+
+    st = stats[stats.contrast == cn].set_index("protein_id").reindex(ids)
+    cl = cells.set_index("protein_id").reindex(ids)
+
+    cols = ["Protein", "Gene", "Description",
+            f"Detected in {ref}", f"Detected in {comp}"]
+    rep_cols, rep_idx = [], []
+    for c in (ref, comp):
+        for j in np.where(cond == c)[0]:
+            rep_cols.append(f"{c} run {runs[j]} intensity")
+            rep_idx.append(int(j))
+    cols += rep_cols
+    cols += [f"Median observed intensity, {ref}", f"Median observed intensity, {comp}"]
+    for lab in ("Biozentrum", "Common-reference limma", "proDA"):
+        cols += [f"{lab} log2 fold change", f"{lab} adjusted p (q)"]
+
+    def num(v):
+        return None if v is None or not np.isfinite(v) else float(f"{float(v):.6g}")
+
+    rows = []
+    nref, ncomp = int((cond == ref).sum()), int((cond == comp).sum())
+    for i, pid in enumerate(ids):
+        vals = [raw[j, i] for j in rep_idx]
+        r = [pid, str(gene[i]), str(desc[i])[:120],
+             f"{int(cl.detected_reference.iloc[i])}/{nref}",
+             f"{int(cl.detected_comparison.iloc[i])}/{ncomp}"]
+        r += [num(v) for v in vals]
+        for c in (ref, comp):
+            obs = np.array([raw[j, i] for j in np.where(cond == c)[0]], dtype=float)
+            obs = obs[np.isfinite(obs)]
+            r.append(num(np.median(obs)) if obs.size else None)
+        for key in ("all_impute", "cc_impute", "all_proda"):
+            est = bool(st[f"estimable_{key}"].iloc[i]) if len(st) else False
+            r.append(num(st[f"log2fc_{key}"].iloc[i]) if est else None)
+            r.append(num(st[f"q_{key}"].iloc[i]) if est else None)
+        rows.append(r)
+    return cols, rows
+DET_CSS = """
+<style>
+  body { margin:0; background:#fff; color:#2B2B2B;
+         font-family: Arial, Helvetica, "Liberation Sans", sans-serif; }
+  .wrap { max-width: 1500px; margin: 0 auto; padding: 18px 22px 60px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 4px 0 2px; }
+  .sub { color:#666; font-size:13px; margin:0 0 14px; line-height:1.5; }
+  .note { background:#F7F7F7; border-left:3px solid #CFCFCF; padding:10px 14px;
+          font-size:12.5px; color:#444; line-height:1.55; margin:14px 0 18px; }
+  #det-plot { width:100%; }
+  #panel { margin-top: 10px; border-top:1px solid #E4E4E4; padding-top:14px; }
+  #sel { font-size:15px; font-weight:600; margin:0 0 10px; }
+  #sel span.muted { font-weight:400; color:#777; font-size:13px; }
+  .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap;
+         margin-bottom:10px; font-size:13px; }
+  .bar input[type=text] { padding:4px 8px; border:1px solid #CFCFCF;
+         border-radius:3px; font-size:13px; width:260px; }
+  .bar button { padding:4px 11px; border:1px solid #CFCFCF; background:#FAFAFA;
+         border-radius:3px; font-size:13px; cursor:pointer; }
+  .bar button:hover { background:#F0F0F0; }
+  .bar .pages { margin-left:auto; color:#666; }
+  .scroll { overflow-x:auto; border:1px solid #EAEAEA; }
+  table { border-collapse:collapse; font-size:12px; white-space:nowrap; }
+  th, td { padding:4px 9px; border-bottom:1px solid #F0F0F0; text-align:left; }
+  th { position:sticky; top:0; background:#FAFAFA; cursor:pointer;
+       user-select:none; font-weight:600; border-bottom:1px solid #DDD; }
+  th:hover { background:#F0F0F0; }
+  th .arrow { color:#999; font-size:10px; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  /* protein groups and descriptions can be hundreds of characters; without a
+     cap they push every numeric column off the right of the screen */
+  td:nth-child(1), td:nth-child(3) { max-width: 290px; overflow: hidden;
+       text-overflow: ellipsis; }
+  td:nth-child(1) { font-family: "SFMono-Regular", Consolas, monospace;
+       font-size: 11.5px; }
+  td:nth-child(1):hover, td:nth-child(3):hover { overflow: visible;
+       white-space: normal; word-break: break-all; background: #FFFDE7; }
+  td.nd { color:#B0B0B0; font-style:italic; }
+  tr:nth-child(even) td { background:#FCFCFC; }
+  .empty { color:#777; font-size:13px; padding:18px 2px; }
+</style>
+"""
+
+DET_JS = """
+<script>
+(function () {
+  var D = window.DETECTION_DATA;
+  var NOT_DETECTED = 'Not detected', NOT_EST = 'Not estimable';
+  var sel = [], view = [], sortCol = -1, sortAsc = true, page = 0, PAGE = 100;
+  var cellKey = null;
+
+  function isStat(j) { return D.columns[j].indexOf('log2 fold change') >= 0 ||
+                              D.columns[j].indexOf('adjusted p') >= 0; }
+  function isIntensity(j) { return D.columns[j].indexOf('intensity') >= 0; }
+  function fmt(v, j) {
+    if (v === null || v === undefined) {
+      return {text: isStat(j) ? NOT_EST : (isIntensity(j) ? NOT_DETECTED : ''),
+              cls: 'nd'};
+    }
+    if (typeof v !== 'number') return {text: String(v), cls: ''};
+    var t;
+    if (D.columns[j].indexOf('adjusted p') >= 0) { t = v.toExponential(2); }
+    else if (D.columns[j].indexOf('log2 fold change') >= 0) {
+      t = (v >= 0 ? '+' : '') + v.toFixed(2);
+    } else { t = v.toLocaleString(undefined, {maximumFractionDigits: 0}); }
+    return {text: t, cls: 'num'};
+  }
+
+  function applySearch() {
+    var q = document.getElementById('d-search').value.trim().toUpperCase();
+    view = !q ? sel.slice() : sel.filter(function (i) {
+      var r = D.rows[i];
+      return String(r[0]).toUpperCase().indexOf(q) >= 0 ||
+             String(r[1]).toUpperCase().indexOf(q) >= 0 ||
+             String(r[2]).toUpperCase().indexOf(q) >= 0;
+    });
+    if (sortCol >= 0) {
+      var j = sortCol, dir = sortAsc ? 1 : -1;
+      view.sort(function (p, q2) {
+        var a = D.rows[p][j], b = D.rows[q2][j];
+        // missing values sort last whichever way the column is sorted
+        if (a === null && b === null) return 0;
+        if (a === null) return 1;
+        if (b === null) return -1;
+        if (typeof a === 'number' && typeof b === 'number') return (a - b) * dir;
+        return String(a).localeCompare(String(b)) * dir;
+      });
+    }
+    page = 0;
+    draw();
+  }
+
+  function draw() {
+    var host = document.getElementById('d-table');
+    if (!sel.length) {
+      host.innerHTML = '<div class="empty">Click a cell in the heatmap to list ' +
+                       'the protein groups with that detection pattern.</div>';
+      document.getElementById('d-pages').textContent = '';
+      return;
+    }
+    var start = page * PAGE, end = Math.min(start + PAGE, view.length);
+    var h = ['<div class="scroll"><table><thead><tr>'];
+    D.columns.forEach(function (c, j) {
+      var ar = (j === sortCol) ? (sortAsc ? ' \\u25b2' : ' \\u25bc') : ' \\u25bc';
+      h.push('<th data-j="' + j + '">' + c +
+             '<span class="arrow">' + ar + '</span></th>');
+    });
+    h.push('</tr></thead><tbody>');
+    for (var k = start; k < end; k++) {
+      var r = D.rows[view[k]];
+      h.push('<tr>');
+      for (var j = 0; j < r.length; j++) {
+        var f = fmt(r[j], j);
+        h.push('<td class="' + f.cls + '">' + f.text + '</td>');
+      }
+      h.push('</tr>');
+    }
+    h.push('</tbody></table></div>');
+    host.innerHTML = h.join('');
+    Array.prototype.forEach.call(host.querySelectorAll('th'), function (th) {
+      th.addEventListener('click', function () {
+        var j = +th.dataset.j;
+        if (j === sortCol) { sortAsc = !sortAsc; } else { sortCol = j; sortAsc = true; }
+        applySearch();
+      });
+    });
+    document.getElementById('d-pages').textContent =
+      view.length ? ('showing ' + (start + 1) + '\\u2013' + end + ' of ' +
+                     view.length.toLocaleString()) : 'no match';
+  }
+
+  function select(x, y) {
+    cellKey = x + ',' + y;
+    sel = (D.cells[cellKey] || []).slice();
+    document.getElementById('d-search').value = '';
+    sortCol = -1;
+    document.getElementById('d-sel').innerHTML =
+      D.reference + ': ' + x + '/' + D.n_reference + ' detected &nbsp;\\u00b7&nbsp; ' +
+      D.comparison + ': ' + y + '/' + D.n_comparison + ' detected' +
+      '<span class="muted"> &nbsp;—&nbsp; ' + sel.length.toLocaleString() +
+      ' protein group' + (sel.length === 1 ? '' : 's') +
+      ' (' + (100 * sel.length / D.total).toFixed(2) + '% of ' +
+      D.total.toLocaleString() + ')</span>';
+    applySearch();
+  }
+
+  function csv() {
+    if (!view.length) { return; }
+    var q = function (v) {
+      var s = (v === null || v === undefined) ? '' : String(v);
+      return /[",\\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    var lines = [D.columns.map(q).join(',')];
+    view.forEach(function (i) {
+      lines.push(D.rows[i].map(function (v, j) {
+        if (v === null || v === undefined) {
+          return isStat(j) ? NOT_EST : (isIntensity(j) ? NOT_DETECTED : '');
+        }
+        return q(v);
+      }).join(','));
+    });
+    var blob = new Blob([lines.join('\\n')], {type: 'text/csv;charset=utf-8;'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'detection_' + D.contrast + '_' + D.reference + (cellKey ?
+                 cellKey.split(',')[0] : '') + '_' + D.comparison +
+                 (cellKey ? cellKey.split(',')[1] : '') + '.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+  }
+
+  function boot() {
+    var gd = document.getElementById('det-plot');
+    if (!gd || !gd.on) { return setTimeout(boot, 50); }
+    gd.on('plotly_click', function (ev) {
+      var p = ev.points[0];
+      select(Number(p.x), Number(p.y));
+    });
+    document.getElementById('d-search').addEventListener('input', applySearch);
+    document.getElementById('d-csv').addEventListener('click', csv);
+    document.getElementById('d-prev').addEventListener('click', function () {
+      if (page > 0) { page--; draw(); }
+    });
+    document.getElementById('d-next').addEventListener('click', function () {
+      if ((page + 1) * PAGE < view.length) { page++; draw(); }
+    });
+    draw();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else { boot(); }
+})();
+</script>
+"""
+
+
+def detection_heatmap_interactive(cfg, out, a, cells, stats, cn, pfx):
+    """Self-contained clickable detection heatmap.
+
+    go.Heatmap is an SVG trace, so nothing here needs WebGL. Plotly.js and the
+    whole protein table are embedded, so the page opens from the filesystem
+    with no network and no server.
+    """
+    import json
+    import plotly.graph_objects as go
+
+    M = detection_matrix(cells)
+    comp, ref = cells.comparison_condition.iloc[0], cells.reference_condition.iloc[0]
+    nr, nc = M.shape[1] - 1, M.shape[0] - 1
+    total = int(M.sum())
+    cols, rows = detection_table(a, cfg, cn, cells, stats, pfx)
+
+    ids = list(a.var_names.astype(str))
+    pos = {p: i for i, p in enumerate(ids)}
+    cellmap = {}
+    for p, x, y in zip(cells.protein_id, cells.detected_reference,
+                       cells.detected_comparison):
+        cellmap.setdefault(f"{int(x)},{int(y)}", []).append(pos[p])
+
+    pct = np.where(M > 0, 100.0 * M / total, 0.0)
+    text = [[f"{int(v)}" if v else "0" for v in row] for row in M]
+    # colour on log10 of the count, so the scale matches the static figure and
+    # one large cell does not flatten the rest; the hover reports real counts
+    z = np.where(M > 0, np.log10(np.maximum(M, 1)), np.nan)
+    stops = cfg["figures"]["sequential_stops"]
+    scale = [[i / (len(stops) - 1), c] for i, c in enumerate(stops)]
+
+    fig = go.Figure(go.Heatmap(
+        z=z, x=list(range(nr + 1)), y=list(range(nc + 1)),
+        customdata=np.dstack([M, pct]),
+        text=text, texttemplate="%{text}", textfont=dict(size=12),
+        colorscale=scale, showscale=True, xgap=1, ygap=1,
+        hovertemplate=(f"{ref}: %{{x}}/{nr} detected<br>"
+                       f"{comp}: %{{y}}/{nc} detected<br>"
+                       "Proteins: %{customdata[0]}<br>"
+                       "Percentage: %{customdata[1]:.2f}%"
+                       "<extra></extra>"),
+        colorbar=dict(title=dict(text=DET_COLORBAR, side="right"),
+                      tickvals=[0, 1, 2, 3], ticktext=["1", "10", "100", "1000"],
+                      thickness=14, len=0.82),
+        # an empty cell is a result too. Leaving gaps unhoverable would make
+        # "detected in all A, none of WT" - which is empty here, and that is
+        # the finding - silently unclickable, so the page would look broken
+        # exactly where a reader looks first.
+        hoverongaps=True,
+    ))
+    fig.update_layout(
+        template="simple_white", height=620,
+        margin=dict(l=90, r=40, t=20, b=70),
+        font=dict(family="Arial, Helvetica, Liberation Sans, sans-serif", size=13),
+        xaxis=dict(title=f"Replicates detected in {ref}  (reference)",
+                   dtick=1, constrain="domain", scaleanchor="y", scaleratio=1),
+        yaxis=dict(title=f"Replicates detected in {comp}  (comparison)", dtick=1),
+        # gaps (count 0) fall through to the background; this is the same tone
+        # the static figure gives an empty cell
+        plot_bgcolor="#F2F2F2",
+    )
+
+    payload = {"columns": cols, "rows": rows, "cells": cellmap,
+               "reference": ref, "comparison": comp, "contrast": cn,
+               "n_reference": nr, "n_comparison": nc, "total": total}
+    body = fig.to_html(include_plotlyjs=True, full_html=False, div_id="det-plot",
+                       config={"displaylogo": False,
+                               "toImageButtonOptions": {"format": "png", "scale": 3}})
+    html = f"""<!doctype html><html><head><meta charset="utf-8">
+<title>{comp} vs {ref} detection patterns</title>{DET_CSS}</head><body><div class="wrap">
+<h1>{comp} vs {ref}: protein detection patterns</h1>
+<p class="sub">Each of the {total} protein groups sits in exactly one cell, by how many
+replicates it was detected in. Click a cell to list its proteins.</p>
+<div class="note"><b>Detection</b> means a quantified intensity in the unimputed matrix
+(<code>layers['raw']</code>), which contains no zeros, so a measurement is either
+quantified or absent. Imputed values are never used here. Intensities shown as
+<i>Not detected</i> were not measured and are not zero; summary intensities are the
+median of the observed replicates only. Statistics are taken unchanged from the existing
+analyses and read <i>Not estimable</i> where that analysis could not fit the protein.
+<b>Non-detection is not evidence of biological absence</b> — detection depends on
+abundance relative to the instrument's limit and on technical variation — and nothing on
+this page is a test of differential abundance.</div>
+{body}
+<div id="panel">
+  <div id="d-sel">No cell selected</div>
+  <div class="bar">
+    <input type="text" id="d-search" placeholder="search protein, gene or description…">
+    <button id="d-csv" type="button">Download CSV</button>
+    <button id="d-prev" type="button">&larr; prev</button>
+    <button id="d-next" type="button">next &rarr;</button>
+    <span class="pages" id="d-pages"></span>
+  </div>
+  <div id="d-table"></div>
+</div>
+</div>
+<script>window.DETECTION_DATA = {json.dumps(payload, separators=(",", ":"))};</script>
+{DET_JS}
+</body></html>"""
+    path = out / f"detection_heatmap_{cn}.html"
+    if write_html_guarded(path, html):
+        print(f"  {path.name}: {path.stat().st_size / 1e6:.1f} MB (offline)")
+    return fig, path

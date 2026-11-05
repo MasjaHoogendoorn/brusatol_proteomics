@@ -10,6 +10,7 @@
 #   stage 5  figures                 -> results/figures/{main,supplementary,filtering}
 #   stage 8  method comparison       -> results/figures/method_comparison,
 #                                       results/method_comparison
+#   stage 9  detection heatmap        -> results/figures/detection, results/detection
 #   stage 6  PRONE export            -> results/prone_export
 #
 # Stage 3 needs R with Bioconductor proDA (environment-r.yml). Point
@@ -41,6 +42,8 @@ echo "== 7b compare =="            ; "$PYTHON" 07b_two_by_two_compare.py "$CONFI
 echo "== 5 figures =="             ; "$PYTHON" 05_figures.py       "$CONFIG"
 # Stage 8 only reads stage 7's tables and redraws them; it fits nothing.
 echo "== 8 method comparison =="   ; "$PYTHON" 08_method_comparison.py "$CONFIG"
+# Stage 9 counts detections; it fits nothing and reads no imputed value.
+echo "== 9 detection heatmap =="    ; "$PYTHON" 09_detection_heatmap.py "$CONFIG"
 # Hand-off for the external PRONE normalisation benchmark; not part of the analysis
 # chain, so it is cheap and always run.
 echo "== 6 PRONE export =="        ; "$PYTHON" 06_export_prone.py  "$CONFIG"

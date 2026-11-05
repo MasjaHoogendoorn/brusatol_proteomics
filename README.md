@@ -23,6 +23,7 @@ inputs ─► 1 validate + QC ─► 2 preprocessing ─► 3 differential ─�
 | 4b | `04b_contrast_filtering.py` + `pf_refit.py` | **The current filtering stage.** Per-contrast coverage (>=3/5 in both compared conditions): what is rescued, which published results survive descriptively, and what survives refitting with ProteoFlux's own code. | `results/filtering/{contrast,refit}` |
 | 7 | `07_two_by_two.py` + `07b_two_by_two_compare.py` | Normalisation reference x inference method, as a controlled 2x2 on one fixed protein set: all·impute (**A**, the delivered analysis), cc·impute (**B**), all·proDA (**C**), cc·proDA (**D**). All four use the same 3582 protein groups, the same 15 runs and one three-condition design; coverage and the PI exclusions annotate the output and filter nothing. | `results/two_by_two` |
 | 5 | `05_figures.py` | — | `results/figures/{main,supplementary,filtering,two_by_two}` |
+| 9 | `09_detection_heatmap.py` | Exploratory coverage: in how many replicates of each condition was each protein actually detected? Counts only — no model, no imputed value, no test. | `results/figures/detection`, `results/detection` |
 | 8 | `08_method_comparison.py` | The delivered analysis against two alternatives, per contrast, for discussion: why does Biozentrum report so many more significant proteins than proDA, and what survives all three? Redraws stage 7's tables; fits nothing. | `results/figures/method_comparison`, `results/method_comparison` |
 | 6 | `06_export_prone.py` | Hand-off: the unprocessed intensities for the external PRONE normalisation benchmark. | `results/prone_export` |
 
@@ -134,6 +135,22 @@ explicitly-named standalone copy and has a hand-edited title, so a rebuild leave
 alone. Its exact contents are also written beside it as
 `proteoflux_biozentrum_volcano_filter_comparison.xlsx` — one row per plotted point, with a
 test asserting the sheet and the figure agree panel by panel.
+
+**Detection heatmaps — stage 9, three contrasts**
+
+`results/figures/detection/detection_heatmap_<contrast>.{pdf,svg,png,html}` places every
+one of the 3582 protein groups in exactly one cell of a 6x6 grid: how many of the five
+reference replicates detected it against how many of the five comparison replicates.
+Detection means a quantified value in `layers['raw']`, which holds no zeros at all, so
+"not measured" and "measured as zero" cannot be confused; the imputed matrix is never
+read. Proteins detected in neither of a contrast's two conditions are kept, in cell 0,0.
+The HTML is clickable: choose a cell and it lists those proteins with their replicate
+intensities (`Not detected` where there is no measurement), the median of the observed
+values only, and the existing Biozentrum, common-reference and proDA statistics
+(`Not estimable` where that analysis could not fit them), searchable, sortable and
+exportable as CSV. `results/detection/detection_cells_<contrast>.csv` is the same
+assignment as a flat table. Nothing here is a test of differential abundance, and
+non-detection is not evidence of biological absence.
 
 **Method comparison — stage 8, three contrasts, one design**
 
