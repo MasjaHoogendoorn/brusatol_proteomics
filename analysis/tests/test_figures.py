@@ -369,12 +369,17 @@ def test_biozentrum_workbook_matches_the_figure_point_for_point(cfg):
         sheet = pd.read_excel(xl, sheet_name=name)
         assert len(sheet) == 3582, f"{name}: one row per protein expected"
         assert not sheet.protein.duplicated().any(), f"{name}: duplicated proteins"
+        # a blank cell in a spreadsheet reads as missing data; none of this is
+        assert int(sheet.isna().sum().sum()) == 0, f"{name}: blank cells"
+        for c in [c for c in sheet.columns if c.startswith("shown in")] + \
+                 ["significant", "on PI exclusion list"]:
+            assert set(sheet[c].unique()) <= {"yes", "no"}, f"{name}/{c}"
         for c, s in enumerate(["original", "coverage", "biology", "combined"]):
             axis = "x" + ("" if (r == 0 and c == 0) else str(r * 4 + c + 1))
             tr = [t for t in fig.data if t.xaxis == axis]
             lab = F.CONTRAST_LABEL[s].replace("$\\geq$", ">=")
-            shown = sheet[f"shown in {lab}"].fillna("") == "yes"
-            sig = (sheet.significant.fillna("") == "yes") & shown
+            shown = sheet[f"shown in {lab}"] == "yes"
+            sig = (sheet.significant == "yes") & shown
             assert int(shown.sum()) == sum(len(t.x) for t in tr), f"{name}/{s}: drawn"
             assert int(sig.sum()) == sum(
                 len(t.x) for t in tr if not t.name.startswith("not")), f"{name}/{s}: sig"

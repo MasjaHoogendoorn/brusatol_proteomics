@@ -2306,13 +2306,15 @@ def biozentrum_volcano_workbook(cfg, out, long, master, pfx):
             "observed B": m["observed_B"].to_numpy(),
             "log2 fold change": np.round(fc, 3),
             "q value": q,
-            "significant": np.where(hit, "yes", ""),
-            "higher in": np.where(~hit, "", np.where(fc > 0, up, down)),
+            # every cell is filled: a blank in a spreadsheet reads as missing
+            # data, and none of this is missing
+            "significant": np.where(hit, "yes", "no"),
+            "higher in": np.where(fc > 0, up, down),
         })
         for s in strategies:
             keep = (long[(long.contrast == cn) & (long.strategy == s)]
                     .set_index("protein_id").retained.reindex(ids).fillna(False))
-            d[shown_col[s]] = np.where(keep.to_numpy().astype(bool), "yes", "")
+            d[shown_col[s]] = np.where(keep.to_numpy().astype(bool), "yes", "no")
             summary.append({"contrast": cn.replace("_vs_", " vs "),
                             "panel": CONTRAST_LABEL[s].replace("$\\geq$", ">="),
                             "proteins drawn": int(keep.sum()),
@@ -2320,36 +2322,40 @@ def biozentrum_volcano_workbook(cfg, out, long, master, pfx):
         # named for what it states, not for the panel: "shown in Biological
         # exclusions" means the opposite of being on the list
         d["on PI exclusion list"] = np.where(
-            m["biologically_excluded"].to_numpy(), "yes", "")
+            m["biologically_excluded"].to_numpy(), "yes", "no")
         sheets[cn.replace("_vs_", " vs ")] = d.sort_values(
             "q value", kind="stable").reset_index(drop=True)
 
-    readme = pd.DataFrame({"The data behind proteoflux_biozentrum_volcano_filter_comparison.html": [
-        marker + "; every value comes from the ProteoFlux export, nothing recomputed",
-        "",
-        "One sheet per contrast, one row per protein group, sorted by q value.",
-        "",
-        "log2 fold change, q value   ProteoFlux's own. The four panels of a contrast",
-        "                            share them, so they appear once per protein.",
-        f"significant                 q < {thr} and |log2 fold change| >= {fcthr:g}",
-        "higher in                   which condition, for significant proteins",
-        "observed WT / A / B         measured values out of 5, before imputation",
-        "shown in ...                yes if that panel draws this protein, blank if",
-        "                            its filter removed it. This is the only thing",
-        "                            the four panels differ in.",
-        "on PI exclusion list        yes if a PI rule matches it. Such a protein is",
-        "                            blank in the two panels that apply the list.",
-        "",
-        "Panels:",
-        "  Original                  no filter",
-        "  Contrast-specific >=3/5   >=3 observed in each of this contrast's two",
-        "                            conditions; the third condition is not used",
-        "  Biological exclusions     the PI list removed",
-        "  Combined                  both",
-    ]})
+    readme = pd.DataFrame([
+        ("protein", "UniProt accession, or several joined by ';' for a protein group"),
+        ("gene", "gene name(s) for the same group"),
+        ("description", "protein description from the ProteoFlux export"),
+        ("observed WT / A / B", "measured values out of 5 replicates, before any "
+                                "imputation"),
+        ("log2 fold change", "ProteoFlux's own estimate. The four panels of a contrast "
+                             "share it, so it appears once per protein."),
+        ("q value", "ProteoFlux's own, Benjamini-Hochberg over all 3582 proteins. "
+                    "Not recomputed anywhere in this workbook."),
+        ("significant", f"yes when q < {thr} and |log2 fold change| >= {fcthr:g}"),
+        ("higher in", "the condition the fold change favours. This is the sign of the "
+                      "estimate and says nothing about significance on its own."),
+        ("shown in Original", "yes when that panel of the figure draws this protein. "
+                              "No filter, so always yes."),
+        ("shown in Contrast-specific >=3/5",
+         "yes when >=3 of 5 are observed in each of this contrast's two conditions. "
+         "The third condition is not consulted."),
+        ("shown in Biological exclusions", "yes when the PI exclusion list does not "
+                                           "match this protein"),
+        ("shown in Combined", "yes when both filters keep it"),
+        ("on PI exclusion list", "yes when a PI rule matches it. Those proteins are "
+                                 "'no' in the two panels that apply the list."),
+    ], columns=["column", "what it means"])
 
     with pd.ExcelWriter(path, engine="openpyxl") as xw:
-        readme.to_excel(xw, sheet_name="Read me", index=False)
+        pd.concat([pd.DataFrame([(marker, "every value comes from the ProteoFlux "
+                                  "export; nothing in this workbook is recomputed")],
+                                columns=readme.columns), readme],
+                  ignore_index=True).to_excel(xw, sheet_name="Read me", index=False)
         pd.DataFrame(summary).to_excel(xw, sheet_name="Summary", index=False)
         for name, d in sheets.items():
             d.to_excel(xw, sheet_name=name, index=False)
@@ -2361,6 +2367,7 @@ def biozentrum_volcano_workbook(cfg, out, long, master, pfx):
 
 
 def _tidy_sheets(xw, sheets, readme):
+    import openpyxl.styles
     """Freeze the header, size the columns, make q readable. Spreadsheets are
     read by people; a 60-character column of protein descriptions is not."""
     widths = {"protein": 22, "gene": 20, "description": 46, "log2 fold change": 15,
@@ -2377,7 +2384,11 @@ def _tidy_sheets(xw, sheets, readme):
                 for cell in ws[letter][1:]:
                     cell.number_format = "0.00E+00"
     ws = xw.sheets["Read me"]
-    ws.column_dimensions["A"].width = 96
+    ws.column_dimensions["A"].width = 34
+    ws.column_dimensions["B"].width = 86
+    ws.freeze_panes = "A2"
+    for row in ws.iter_rows(min_row=2, min_col=2, max_col=2):
+        row[0].alignment = openpyxl.styles.Alignment(wrap_text=True, vertical="top")
     xw.sheets["Summary"].freeze_panes = "A2"
     for letter, w in (("A", 12), ("B", 26), ("C", 15), ("D", 12)):
         xw.sheets["Summary"].column_dimensions[letter].width = w
