@@ -23,6 +23,7 @@ inputs ─► 1 validate + QC ─► 2 preprocessing ─► 3 differential ─�
 | 4b | `04b_contrast_filtering.py` + `pf_refit.py` | **The current filtering stage.** Per-contrast coverage (>=3/5 in both compared conditions): what is rescued, which published results survive descriptively, and what survives refitting with ProteoFlux's own code. | `results/filtering/{contrast,refit}` |
 | 7 | `07_two_by_two.py` + `07b_two_by_two_compare.py` | Normalisation reference x inference method, as a controlled 2x2 on one fixed protein set: all·impute (**A**, the delivered analysis), cc·impute (**B**), all·proDA (**C**), cc·proDA (**D**). All four use the same 3582 protein groups, the same 15 runs and one three-condition design; coverage and the PI exclusions annotate the output and filter nothing. | `results/two_by_two` |
 | 5 | `05_figures.py` | — | `results/figures/{main,supplementary,filtering,two_by_two}` |
+| 10 | `10_conclusion.py` | The conclusion: the delivered analysis and proDA on one coverage-filtered protein set, and what they agree on. Redraws stages 4b and 7; fits nothing. | `results/figures/conclusion`, `results/conclusion` |
 | 9 | `09_detection_heatmap.py` | Exploratory coverage: in how many replicates of each condition was each protein actually detected? Counts only — no model, no imputed value, no test. | `results/figures/detection`, `results/detection` |
 | 8 | `08_method_comparison.py` | The delivered analysis against two alternatives, per contrast, for discussion: why does Biozentrum report so many more significant proteins than proDA, and what survives all three? Redraws stage 7's tables; fits nothing. | `results/figures/method_comparison`, `results/method_comparison` |
 | 6 | `06_export_prone.py` | Hand-off: the unprocessed intensities for the external PRONE normalisation benchmark. | `results/prone_export` |
@@ -135,6 +136,18 @@ explicitly-named standalone copy and has a hand-edited title, so a rebuild leave
 alone. Its exact contents are also written beside it as
 `proteoflux_biozentrum_volcano_filter_comparison.xlsx` — one row per plotted point, with a
 test asserting the sheet and the figure agree panel by panel.
+
+**Conclusion — stage 10, three contrasts**
+
+`results/figures/conclusion/filtered_biozentrum_vs_proda_<contrast>.{pdf,svg,png,html}`
+is the summary figure: three panels, A the delivered ProteoFlux result on the
+contrast-specific >=3/5 coverage-filtered set, B proDA on exactly the same proteins,
+C the overlap of the two hit lists. The filter is descriptive — it changes only which
+proteins are drawn — so A reproduces stage 4b's `significant_original_q` exactly, and
+each method keeps its own fold change and q-value. Points significant under both are
+ringed in A and B. The HTML adds hover and lists the agreed proteins beneath the panels;
+`results/conclusion/agreed_<contrast>.csv` and `agreement_summary.csv` are the same
+content as tables.
 
 **Detection heatmaps — stage 9, three contrasts**
 

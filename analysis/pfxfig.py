@@ -3799,3 +3799,429 @@ this page is a test of differential abundance.</div>
     if write_html_guarded(path, html):
         print(f"  {path.name}: {path.stat().st_size / 1e6:.1f} MB (offline)")
     return fig, path
+
+
+# --------------------------------------------------------------------------- #
+# CONCLUSION FIGURE (stage 10)                                                 #
+#                                                                              #
+# The delivered analysis and proDA, both restricted to the same coverage-      #
+# filtered protein set, and what they agree on. The filter is DESCRIPTIVE: it  #
+# changes only which proteins are shown. Each method keeps its own log2FC and  #
+# its own q-value; nothing is recomputed and no BH is re-applied, so the       #
+# Biozentrum column reproduces stage 4b's descriptive counts exactly.          #
+# --------------------------------------------------------------------------- #
+CONC = [("all_impute", "Biozentrum, coverage-filtered"),
+        ("all_proda", "proDA, same protein set")]
+CONC_SHORT = {"all_impute": "Biozentrum", "all_proda": "proDA"}
+
+
+def conclusion_sets(long, cn, cfg, pfx):
+    """The filtered slice and each method's hit set within it."""
+    thr = float(cfg["qvalue_threshold"])
+    s = cmp_slice(long, cn)
+    s = s[s["passes_contrast_coverage"].to_numpy(dtype=bool)]
+    sets = {}
+    for k, _ in CONC:
+        q = s[f"q_{k}"].to_numpy(dtype=float)
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        sets[k] = set(s.index[est & np.isfinite(q) & (q < thr)])
+    return s, sets
+
+
+def _conc_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr, shared):
+    up, down = pfx.contrast_conditions(cn)
+    cc = cfg["figures"]["condition_colors"]
+    est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+    ids = s.index.to_numpy()[est]
+    fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[est]
+    q = s[f"q_{k}"].to_numpy(dtype=float)[est]
+    y = -np.log10(np.clip(q, 1e-300, None))
+    hit = q < thr
+    both = np.isin(ids, list(shared))
+
+    ax.plot(fc[~hit], y[~hit], ls="none", marker="o", ms=1.5, mfc="#C9C9C9",
+            mec="none", alpha=0.55, zorder=3, rasterized=True)
+    for sel, col in ((hit & ~both & (fc < 0), cc[down]),
+                     (hit & ~both & (fc > 0), cc[up])):
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=2.2, mfc=col, mec="none",
+                alpha=0.85, zorder=4, rasterized=True)
+    # the agreed set, ringed so the same proteins are findable in both panels
+    for sel, col in ((both & (fc < 0), cc[down]), (both & (fc > 0), cc[up])):
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=3.4, mfc=col,
+                mec="#2B2B2B", mew=0.6, zorder=5)
+    ax.axhline(-np.log10(thr), color=cfg["figures"]["annotation_red"], lw=0.6,
+               ls=(0, (3, 2)), zorder=2)
+    ax.set_xlim(*xlim); ax.set_ylim(-0.7, ymax)
+    ax.set_xlabel("log$_2$ fold change")
+    minor_x(ax); minor_y(ax)
+    return int(hit.sum())
+
+
+def conclusion_figure(cfg, out, man, long, cn, pfx):
+    """Three panels: each method on one protein set, and what they agree on."""
+    thr = float(cfg["qvalue_threshold"])
+    comp, ref = pfx.contrast_conditions(cn)
+    cc = cfg["figures"]["condition_colors"]
+    s, sets = conclusion_sets(long, cn, cfg, pfx)
+    B, P = sets["all_impute"], sets["all_proda"]
+    shared = B & P
+    n_kept = len(s)
+
+    fig = plt.figure(figsize=(fw(cfg), 80 * MM))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.0, 1.0, 0.78], wspace=0.30,
+                          left=0.075, right=0.975, top=0.705, bottom=0.165)
+
+    fcs, ys = [], []
+    for k, _ in CONC:
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        fcs.append(s[f"log2fc_{k}"].to_numpy(dtype=float)[est])
+        ys.append(-np.log10(np.clip(
+            s[f"q_{k}"].to_numpy(dtype=float)[est], 1e-300, None)))
+    lo = min(np.nanmin(f) for f in fcs); hi = max(np.nanmax(f) for f in fcs)
+    pad = 0.04 * (hi - lo)
+    xlim = (np.floor((lo - pad) * 2) / 2, np.ceil((hi + pad) * 2) / 2)
+    ymax = np.ceil(max(np.nanmax(y) for y in ys)) * 1.10
+
+    for c, (k, label) in enumerate(CONC):
+        ax = fig.add_subplot(gs[0, c])
+        n = _conc_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr, shared)
+        ax.set_title(f"{label}\n{n} significant", fontsize=8, pad=5,
+                     linespacing=1.55)
+        if c == 0:
+            ax.set_ylabel("q-value [$-$log$_{10}$]")
+        else:
+            ax.set_yticklabels([])
+        panel(ax, "AB"[c], (-0.17 if c == 0 else -0.09, 1.30))
+
+    # ---- C: the overlap --------------------------------------------------- #
+    ax = fig.add_subplot(gs[0, 2])
+    ink = "#2B2B2B"
+    rows = [("Biozentrum only", len(B - P), "#C9C9C9"),
+            ("both methods", len(shared), ink),
+            ("proDA only", len(P - B), cfg["figures"]["accent"])]
+    yy = np.arange(len(rows))[::-1]
+    vals = [v for _, v, _ in rows]
+    for i, (lab, v, col) in enumerate(rows):
+        ax.barh(yy[i], v, height=0.56, color=col, zorder=3)
+        ax.annotate(f"{v}", (v, yy[i]), xytext=(4, 0), textcoords="offset points",
+                    va="center", fontsize=7.2, fontweight="bold",
+                    color=ink if v else "#8A8A8A")
+    ax.set_yticks(yy); ax.set_yticklabels([r[0] for r in rows], fontsize=7.2)
+    ax.set_xlim(0, max(vals) * 1.22 if max(vals) else 1)
+    ax.set_xlabel("Protein groups at q < 0.05")
+    ax.set_ylim(-0.6, len(rows) - 0.4)
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    minor_x(ax)
+    ax.set_title("Agreement\n ", fontsize=8, pad=5, linespacing=1.55)
+    panel(ax, "C", (-0.40, 1.30))
+
+    # one key, stated once, in figure space
+    x, ky = 0.075, 0.875
+    for txt, col in ((f"higher in {ref}", cc[ref]), (f"higher in {comp}", cc[comp])):
+        fig.add_artist(plt.Line2D([x], [ky], marker="o", ms=3.4, color=col,
+                                  linestyle="none"))
+        fig.text(x + 0.009, ky, txt, fontsize=7, va="center", color="#2B2B2B")
+        # marker + glyph width + a gap, measured at 7 pt on a 180 mm figure
+        x += 0.026 + 0.0058 * len(txt)
+    fig.add_artist(plt.Line2D([x + 0.006], [ky], marker="o", ms=4.2,
+                              markerfacecolor="white", markeredgecolor="#2B2B2B",
+                              markeredgewidth=0.7, linestyle="none"))
+    fig.text(x + 0.016, ky, "significant in both methods", fontsize=7,
+             va="center", color="#2B2B2B")
+
+    headline(fig, f"{comp} vs {ref}: on the same {n_kept} well-measured protein "
+                  f"groups, proDA supports {len(shared)} of Biozentrum's {len(B)}",
+             y=0.975)
+    save(fig, out, f"filtered_biozentrum_vs_proda_{cn}", cfg,
+         conclusion_caption(cn, comp, ref, n_kept, B, P, shared, thr), man)
+    return s, sets
+
+
+def conclusion_caption(cn, comp, ref, n_kept, B, P, shared, thr):
+    return (
+        f"**{comp} vs {ref}: the delivered analysis and proDA on one protein set.** "
+        f"Both panels show the same {n_kept} protein groups - those with at least "
+        f"three observed values in each of {ref} and {comp}. The filter is descriptive: "
+        f"it changes only which proteins are drawn, and each method keeps its own "
+        f"log$_2$ fold change and its own Benjamini-Hochberg q-value, neither "
+        f"recomputed nor re-corrected. (**A**) ProteoFlux as delivered: median "
+        f"normalisation, `lc_conmed` imputation, shared three-condition limma fit, "
+        f"{len(B)} significant. (**B**) proDA on the same proteins, which models a "
+        f"missing value as an unknown below the detection limit rather than filling it "
+        f"in, {len(P)} significant. Axes are shared. Points are coloured by the "
+        f"condition they are higher in once q < {thr:g} and ringed where both methods "
+        f"call them significant, so the agreed set is findable in either panel. "
+        f"(**C**) the three ways a protein can be called: by one method, by the other, "
+        f"or by both. proDA finds {len(P - B)} protein groups that the delivered "
+        f"analysis does not, so its hit list is "
+        + ("a strict subset of " if not (P - B) else "largely contained in ")
+        + f"the delivered one; the disagreement is {len(B - P)} proteins the delivered "
+        f"analysis calls significant and proDA does not. Agreement between two analyses "
+        f"of one dataset is not independent validation, and a smaller hit list is not "
+        f"by itself evidence of a better method.")
+
+
+CONC_CSS = """
+<style>
+  body { margin:0; background:#fff; color:#2B2B2B;
+         font-family: Arial, Helvetica, "Liberation Sans", sans-serif; }
+  .wrap { max-width:1480px; margin:0 auto; padding:18px 22px 60px; }
+  h1 { font-size:20px; font-weight:600; margin:4px 0 2px; }
+  .sub { color:#666; font-size:13px; margin:0 0 14px; line-height:1.5; }
+  .note { background:#F7F7F7; border-left:3px solid #CFCFCF; padding:10px 14px;
+          font-size:12.5px; color:#444; line-height:1.55; margin:12px 0 16px; }
+  h2 { font-size:15px; font-weight:600; margin:22px 0 8px;
+       border-top:1px solid #E4E4E4; padding-top:14px; }
+  .scroll { overflow-x:auto; border:1px solid #EAEAEA; }
+  table { border-collapse:collapse; font-size:12px; white-space:nowrap; width:100%; }
+  th, td { padding:4px 10px; border-bottom:1px solid #F0F0F0; text-align:left; }
+  th { background:#FAFAFA; cursor:pointer; user-select:none; font-weight:600;
+       border-bottom:1px solid #DDD; }
+  th:hover { background:#F0F0F0; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.nd { color:#B0B0B0; font-style:italic; }
+  tr:nth-child(even) td { background:#FCFCFC; }
+  td:nth-child(1) { font-family:"SFMono-Regular",Consolas,monospace; font-size:11.5px; }
+  td:nth-child(3) { max-width:300px; overflow:hidden; text-overflow:ellipsis; }
+  .bar { display:flex; gap:12px; align-items:center; margin:0 0 10px; font-size:13px; }
+  .bar button { padding:4px 11px; border:1px solid #CFCFCF; background:#FAFAFA;
+         border-radius:3px; font-size:13px; cursor:pointer; }
+</style>
+"""
+
+CONC_JS = """
+<script>
+(function () {
+  var D = window.CONCLUSION_DATA, asc = true, col = -1;
+  function isNum(j) { return D.numeric.indexOf(j) >= 0; }
+  function cell(v, j) {
+    if (v === null || v === undefined) return '<td class="nd">Not estimable</td>';
+    if (!isNum(j)) return '<td>' + v + '</td>';
+    // which columns are q-values is decided in Python, not guessed from the
+    // column name - "Biozentrum q" does not start with "q"
+    var t = D.qcols.indexOf(j) >= 0
+            ? Number(v).toExponential(2)
+            : (v >= 0 ? '+' : '') + Number(v).toFixed(2);
+    return '<td class="num">' + t + '</td>';
+  }
+  function draw() {
+    var idx = D.rows.map(function (_, i) { return i; });
+    if (col >= 0) {
+      idx.sort(function (p, q) {
+        var a = D.rows[p][col], b = D.rows[q][col];
+        if (a === null) return 1;
+        if (b === null) return -1;
+        return (isNum(col) ? a - b : String(a).localeCompare(String(b)))
+               * (asc ? 1 : -1);
+      });
+    }
+    var h = ['<div class="scroll"><table><thead><tr>'];
+    D.columns.forEach(function (c, j) {
+      h.push('<th data-j="' + j + '">' + c + '</th>');
+    });
+    h.push('</tr></thead><tbody>');
+    idx.forEach(function (i) {
+      h.push('<tr>');
+      D.rows[i].forEach(function (v, j) { h.push(cell(v, j)); });
+      h.push('</tr>');
+    });
+    h.push('</tbody></table></div>');
+    var host = document.getElementById('c-table');
+    host.innerHTML = h.join('');
+    Array.prototype.forEach.call(host.querySelectorAll('th'), function (th) {
+      th.addEventListener('click', function () {
+        var j = +th.dataset.j;
+        if (j === col) { asc = !asc; } else { col = j; asc = true; }
+        draw();
+      });
+    });
+  }
+  function csv() {
+    var q = function (v) {
+      var s = (v === null || v === undefined) ? 'Not estimable' : String(v);
+      return /[",\\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    var lines = [D.columns.map(q).join(',')];
+    D.rows.forEach(function (r) { lines.push(r.map(q).join(',')); });
+    var b = new Blob([lines.join('\\n')], {type: 'text/csv;charset=utf-8;'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = 'agreed_' + D.contrast + '.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+  }
+  function boot() {
+    if (!document.getElementById('c-table')) { return setTimeout(boot, 50); }
+    document.getElementById('c-csv').addEventListener('click', csv);
+    draw();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else { boot(); }
+})();
+</script>
+"""
+
+
+def conclusion_interactive(cfg, out, long, cn, pfx):
+    """The same three panels, hoverable, with the agreed proteins listed below.
+
+    go.Scatter and go.Bar only - both SVG, so the page needs no WebGL.
+    """
+    import json
+    from plotly.subplots import make_subplots
+    import plotly.graph_objects as go
+
+    thr = float(cfg["qvalue_threshold"])
+    comp, ref = pfx.contrast_conditions(cn)
+    cc = cfg["figures"]["condition_colors"]
+    s, sets = conclusion_sets(long, cn, cfg, pfx)
+    B, P = sets["all_impute"], sets["all_proda"]
+    shared = B & P
+
+    fig = make_subplots(
+        rows=1, cols=3, column_widths=[0.37, 0.37, 0.26], horizontal_spacing=0.075,
+        subplot_titles=[f"Biozentrum, coverage-filtered<br>"
+                        f"<span style='font-size:11px;color:#5A5A5A'>{len(B)} "
+                        f"significant</span>",
+                        f"proDA, same protein set<br>"
+                        f"<span style='font-size:11px;color:#5A5A5A'>{len(P)} "
+                        f"significant</span>", "Agreement<br> "])
+
+    fcs, ys = [], []
+    for k, _ in CONC:
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        fcs.append(s[f"log2fc_{k}"].to_numpy(dtype=float)[est])
+        ys.append(-np.log10(np.clip(
+            s[f"q_{k}"].to_numpy(dtype=float)[est], 1e-300, None)))
+    lo = min(np.nanmin(f) for f in fcs); hi = max(np.nanmax(f) for f in fcs)
+    pad = 0.04 * (hi - lo)
+    xlim = [lo - pad, hi + pad]
+    ylim = [-0.7, max(np.nanmax(y) for y in ys) * 1.10]
+
+    def hov(k):
+        other = "all_proda" if k == "all_impute" else "all_impute"
+        return (f"<b>%{{customdata[0]}}</b>  %{{customdata[1]}}<br>"
+                "%{customdata[2]}<br>"
+                f"observed  {ref} %{{customdata[3]}}/5 &nbsp; "
+                f"{comp} %{{customdata[4]}}/5<br>"
+                f"<b>{CONC_SHORT[k]}</b> log2FC %{{x:.2f}} &nbsp; q %{{customdata[5]}}"
+                f"<br>{CONC_SHORT[other]} log2FC %{{customdata[6]}} &nbsp; "
+                "q %{customdata[7]}<br>%{customdata[8]}<extra></extra>")
+
+    for c, (k, _) in enumerate(CONC, start=1):
+        other = "all_proda" if k == "all_impute" else "all_impute"
+        est = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        sub = s[est]
+        ids = sub.index.to_numpy()
+        fc = sub[f"log2fc_{k}"].to_numpy(dtype=float)
+        q = sub[f"q_{k}"].to_numpy(dtype=float)
+        y = -np.log10(np.clip(q, 1e-300, None))
+        hit = q < thr
+        both = np.isin(ids, list(shared))
+        oe = sub[f"estimable_{other}"].to_numpy(dtype=bool)
+        cd = np.column_stack([
+            ids, sub["gene_names"].astype(str).to_numpy(),
+            sub["description"].astype(str).str.slice(0, 70).to_numpy(),
+            sub[f"observed_{ref}"].to_numpy(), sub[f"observed_{comp}"].to_numpy(),
+            [f"{v:.2e}" for v in q],
+            [f"{v:+.2f}" if e else "not estimable"
+             for v, e in zip(sub[f"log2fc_{other}"].to_numpy(dtype=float), oe)],
+            [f"{v:.2e}" if e else "not estimable"
+             for v, e in zip(sub[f"q_{other}"].to_numpy(dtype=float), oe)],
+            np.where(both, "significant in both methods", ""),
+        ])
+        groups = [("not significant", ~hit, "#C9C9C9", 4.0, None),
+                  (f"higher in {ref}", hit & ~both & (fc < 0), cc[ref], 5.4, None),
+                  (f"higher in {comp}", hit & ~both & (fc > 0), cc[comp], 5.4, None),
+                  ("significant in both methods", both, None, 7.4, "#2B2B2B")]
+        for name, selm, colour, size, edge in groups:
+            if not selm.any():
+                continue
+            col = (colour if colour is not None
+                   else np.where(fc[selm] < 0, cc[ref], cc[comp]))
+            fig.add_trace(go.Scatter(
+                x=fc[selm], y=y[selm], mode="markers", name=name,
+                legendgroup=name, showlegend=(c == 1),
+                marker=dict(color=col, size=size,
+                            line=dict(width=1.1 if edge else 0, color=edge or col),
+                            opacity=0.85),
+                customdata=cd[selm], hovertemplate=hov(k)), row=1, col=c)
+        fig.add_hline(y=-np.log10(thr), line=dict(
+            color=cfg["figures"]["annotation_red"], width=1, dash="dash"),
+            row=1, col=c)
+        fig.update_xaxes(range=xlim, title_text="log2 fold change", row=1, col=c)
+        fig.update_yaxes(range=ylim, row=1, col=c,
+                         title_text="q-value [−log10]" if c == 1 else None)
+
+    labels = ["proDA only", "both methods", "Biozentrum only"]
+    vals = [len(P - B), len(shared), len(B - P)]
+    fig.add_trace(go.Bar(
+        x=vals, y=labels, orientation="h", showlegend=False,
+        marker=dict(color=[cfg["figures"]["accent"], "#2B2B2B", "#C9C9C9"]),
+        text=[str(v) for v in vals], textposition="outside",
+        hovertemplate="%{y}: %{x} protein groups<extra></extra>"), row=1, col=3)
+    fig.update_xaxes(title_text="Protein groups at q < 0.05", row=1, col=3,
+                     range=[0, max(vals) * 1.25 if max(vals) else 1])
+
+    fig.update_layout(
+        template="simple_white", height=520,
+        margin=dict(l=80, r=30, t=145, b=70),
+        font=dict(family="Arial, Helvetica, Liberation Sans, sans-serif", size=12),
+        hoverlabel=dict(font_size=11, align="left", bgcolor="white"),
+        legend=dict(orientation="h", y=1.26, x=0, itemsizing="constant",
+                    yanchor="bottom"),
+        bargap=0.45,
+    )
+
+    # the agreed proteins, which is what "which ones overlap" means
+    cols = ["Protein", "Gene", "Description",
+            f"Observed {ref}", f"Observed {comp}",
+            "Biozentrum log2FC", "Biozentrum q", "proDA log2FC", "proDA q"]
+    numeric = [5, 6, 7, 8]
+    t = s.loc[sorted(shared)] if shared else s.iloc[:0]
+    rows = []
+    for pid, r in t.iterrows():
+        def g(c, e):
+            v = float(r[c])
+            return float(f"{v:.6g}") if bool(r[e]) and np.isfinite(v) else None
+        rows.append([pid, str(r["gene_names"]), str(r["description"])[:110],
+                     f"{int(r['observed_' + ref])}/5", f"{int(r['observed_' + comp])}/5",
+                     g(f"log2fc_all_impute", "estimable_all_impute"),
+                     g(f"q_all_impute", "estimable_all_impute"),
+                     g(f"log2fc_all_proda", "estimable_all_proda"),
+                     g(f"q_all_proda", "estimable_all_proda")])
+    payload = {"columns": cols, "rows": rows, "numeric": numeric,
+               "qcols": [cols.index("Biozentrum q"), cols.index("proDA q")],
+               "contrast": cn}
+
+    body = fig.to_html(include_plotlyjs=True, full_html=False, div_id="conc-plot",
+                       config={"displaylogo": False,
+                               "toImageButtonOptions": {"format": "png", "scale": 3}})
+    html = f"""<!doctype html><html><head><meta charset="utf-8">
+<title>{comp} vs {ref}: filtered Biozentrum against proDA</title>{CONC_CSS}</head>
+<body><div class="wrap">
+<h1>{comp} vs {ref}: the delivered analysis and proDA, on one protein set</h1>
+<p class="sub">Both panels show the same {len(s)} protein groups — those detected in at
+least three replicates of each condition. proDA supports {len(shared)} of Biozentrum's
+{len(B)}.</p>
+<div class="note">The coverage filter is <b>descriptive</b>: it changes only which
+proteins are shown. Each method keeps its own fold change and its own q-value; nothing is
+recomputed and no multiple-testing correction is re-applied. Ringed points are significant
+under both methods. Agreement between two analyses of one dataset is not independent
+experimental validation, and a shorter hit list is not by itself evidence of a better
+method.</div>
+{body}
+<h2>Significant under both methods — {len(shared)} protein group{'' if len(shared) == 1
+else 's'}</h2>
+<div class="bar"><button id="c-csv" type="button">Download CSV</button></div>
+<div id="c-table"></div>
+</div>
+<script>window.CONCLUSION_DATA = {json.dumps(payload, separators=(",", ":"))};</script>
+{CONC_JS}
+</body></html>"""
+    path = out / f"filtered_biozentrum_vs_proda_{cn}.html"
+    if write_html_guarded(path, html):
+        print(f"  {path.name}: {path.stat().st_size / 1e6:.1f} MB (offline)")
+    return fig, path
