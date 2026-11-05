@@ -348,3 +348,31 @@ def test_biozentrum_volcano_uses_only_the_delivered_statistics(cfg):
             sig = sum(len(x.x) for x in tr if not x.name.startswith("not"))
             want = int(((t.q_original < thr) & (t.log2fc.abs() >= fcthr)).sum())
             assert sig == want, f"{cn}/{s}: {sig} significant, published q gives {want}"
+
+
+def test_biozentrum_workbook_matches_the_figure_point_for_point(cfg):
+    """The Excel must be the figure's contents, not a near-miss of them."""
+    pytest.importorskip("plotly")
+    xl = (cfg["output_dir"] / "figures" / "interactive"
+          / "proteoflux_biozentrum_volcano_filter_comparison.xlsx")
+    if not xl.exists():
+        pytest.skip("workbook not built")
+    d = cfg["output_dir"] / "filtering" / "contrast"
+    long = pd.read_csv(d / "analysis_a_per_protein.csv.gz", dtype={"protein_id": str})
+    fig = F.s5_interactive_figure(
+        cfg, long,
+        pd.read_csv(d / "integrated_results.csv.gz", dtype={"protein_id": str}),
+        pfx, q_col="q_original", published_only=True)
+    pts = pd.read_excel(xl, sheet_name="Points")
+    for r, cn in enumerate(cfg["contrasts"]):
+        for c, s in enumerate(["original", "coverage", "biology", "combined"]):
+            axis = "x" + ("" if (r == 0 and c == 0) else str(r * 4 + c + 1))
+            tr = [t for t in fig.data if t.xaxis == axis]
+            lab = F.CONTRAST_LABEL[s].replace("$\\geq$", ">=")
+            sub = pts[(pts.contrast == cn.replace("_vs_", " vs ")) & (pts.panel == lab)]
+            assert len(sub) == sum(len(t.x) for t in tr), f"{cn}/{s}: row count"
+            assert int(sub.significant.sum()) == sum(
+                len(t.x) for t in tr if not t.name.startswith("not")), f"{cn}/{s}: sig"
+    # the q in the sheet is ProteoFlux's own, so it cannot vary between panels
+    spread = pts.groupby(["contrast", "protein_id"]).q_proteoflux.nunique()
+    assert (spread == 1).all(), "q_proteoflux differs between panels; it must not"

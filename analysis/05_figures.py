@@ -110,6 +110,7 @@ def main(argv: list[str]) -> int:
             F.s5_interactive(cfg, idir, alongs, amaster, pfx)
             # the same grid drawn with ProteoFlux's delivered statistics only
             F.biozentrum_volcano_interactive(cfg, idir, alongs, amaster, pfx)
+            F.biozentrum_volcano_workbook(cfg, idir, alongs, amaster, pfx)
     else:
         print("contrast tables absent; skipping F3/S5/S6 (run 04b_contrast_filtering.py)")
 
