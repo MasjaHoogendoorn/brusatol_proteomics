@@ -3845,10 +3845,19 @@ def _conc_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr, shared):
                      (hit & ~both & (fc > 0), cc[up])):
         ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=2.2, mfc=col, mec="none",
                 alpha=0.85, zorder=4, rasterized=True)
-    # the agreed set, ringed so the same proteins are findable in both panels
+    # The agreed set, haloed so the same proteins are findable in both panels.
+    # A single ring colour cannot work here: the fills are charcoal, blue and
+    # orange, and no one hue contrasts with all three. A white ring inside a
+    # dark outer edge does, whatever the fill, and on any background.
     for sel, col in ((both & (fc < 0), cc[down]), (both & (fc > 0), cc[up])):
-        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=3.4, mfc=col,
-                mec="#2B2B2B", mew=0.6, zorder=5)
+        if not sel.any():
+            continue
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=6.2, mfc="none",
+                mec="#2B2B2B", mew=1.5, zorder=5)
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=5.0, mfc="none",
+                mec="white", mew=1.4, zorder=6)
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=3.6, mfc=col,
+                mec="none", zorder=7)
     ax.axhline(-np.log10(thr), color=cfg["figures"]["annotation_red"], lw=0.6,
                ls=(0, (3, 2)), zorder=2)
     ax.set_xlim(*xlim); ax.set_ylim(-0.7, ymax)
@@ -3867,9 +3876,9 @@ def conclusion_figure(cfg, out, man, long, cn, pfx):
     shared = B & P
     n_kept = len(s)
 
-    fig = plt.figure(figsize=(fw(cfg), 80 * MM))
-    gs = fig.add_gridspec(1, 3, width_ratios=[1.0, 1.0, 0.78], wspace=0.30,
-                          left=0.075, right=0.975, top=0.705, bottom=0.165)
+    fig = plt.figure(figsize=(fw(cfg), 78 * MM))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.0, 1.0, 0.70], wspace=0.38,
+                          left=0.075, right=0.975, top=0.755, bottom=0.165)
 
     fcs, ys = [], []
     for k, _ in CONC:
@@ -3917,22 +3926,23 @@ def conclusion_figure(cfg, out, man, long, cn, pfx):
     panel(ax, "C", (-0.40, 1.30))
 
     # one key, stated once, in figure space
-    x, ky = 0.075, 0.875
+    x, ky = 0.075, 0.945
     for txt, col in ((f"higher in {ref}", cc[ref]), (f"higher in {comp}", cc[comp])):
         fig.add_artist(plt.Line2D([x], [ky], marker="o", ms=3.4, color=col,
                                   linestyle="none"))
         fig.text(x + 0.009, ky, txt, fontsize=7, va="center", color="#2B2B2B")
         # marker + glyph width + a gap, measured at 7 pt on a 180 mm figure
         x += 0.026 + 0.0058 * len(txt)
-    fig.add_artist(plt.Line2D([x + 0.006], [ky], marker="o", ms=4.2,
-                              markerfacecolor="white", markeredgecolor="#2B2B2B",
-                              markeredgewidth=0.7, linestyle="none"))
-    fig.text(x + 0.016, ky, "significant in both methods", fontsize=7,
+    for ms, mec, mew in ((5.6, "#2B2B2B", 1.3), (4.5, "white", 1.2)):
+        fig.add_artist(plt.Line2D([x + 0.006], [ky], marker="o", ms=ms,
+                                  markerfacecolor="none", markeredgecolor=mec,
+                                  markeredgewidth=mew, linestyle="none"))
+    fig.add_artist(plt.Line2D([x + 0.006], [ky], marker="o", ms=3.2,
+                              markerfacecolor="#767676", markeredgecolor="none",
+                              linestyle="none"))
+    fig.text(x + 0.018, ky, "significant in both methods", fontsize=7,
              va="center", color="#2B2B2B")
 
-    headline(fig, f"{comp} vs {ref}: on the same {n_kept} well-measured protein "
-                  f"groups, proDA supports {len(shared)} of Biozentrum's {len(B)}",
-             y=0.975)
     save(fig, out, f"filtered_biozentrum_vs_proda_{cn}", cfg,
          conclusion_caption(cn, comp, ref, n_kept, B, P, shared, thr), man)
     return s, sets
@@ -4081,7 +4091,7 @@ def conclusion_interactive(cfg, out, long, cn, pfx):
     shared = B & P
 
     fig = make_subplots(
-        rows=1, cols=3, column_widths=[0.37, 0.37, 0.26], horizontal_spacing=0.075,
+        rows=1, cols=3, column_widths=[0.38, 0.38, 0.24], horizontal_spacing=0.095,
         subplot_titles=[f"Biozentrum, coverage-filtered<br>"
                         f"<span style='font-size:11px;color:#5A5A5A'>{len(B)} "
                         f"significant</span>",
@@ -4132,22 +4142,40 @@ def conclusion_interactive(cfg, out, long, cn, pfx):
              for v, e in zip(sub[f"q_{other}"].to_numpy(dtype=float), oe)],
             np.where(both, "significant in both methods", ""),
         ])
-        groups = [("not significant", ~hit, "#C9C9C9", 4.0, None),
-                  (f"higher in {ref}", hit & ~both & (fc < 0), cc[ref], 5.4, None),
-                  (f"higher in {comp}", hit & ~both & (fc > 0), cc[comp], 5.4, None),
-                  ("significant in both methods", both, None, 7.4, "#2B2B2B")]
-        for name, selm, colour, size, edge in groups:
+        groups = [("not significant", ~hit, "#C9C9C9", 4.0),
+                  (f"higher in {ref}", hit & ~both & (fc < 0), cc[ref], 5.4),
+                  (f"higher in {comp}", hit & ~both & (fc > 0), cc[comp], 5.4)]
+        for name, selm, colour, size in groups:
             if not selm.any():
                 continue
-            col = (colour if colour is not None
-                   else np.where(fc[selm] < 0, cc[ref], cc[comp]))
             fig.add_trace(go.Scatter(
                 x=fc[selm], y=y[selm], mode="markers", name=name,
                 legendgroup=name, showlegend=(c == 1),
-                marker=dict(color=col, size=size,
-                            line=dict(width=1.1 if edge else 0, color=edge or col),
+                marker=dict(color=colour, size=size, line=dict(width=0),
                             opacity=0.85),
                 customdata=cd[selm], hovertemplate=hov(k)), row=1, col=c)
+        # The agreed set as a halo. One marker outline can only be one colour,
+        # and no single colour contrasts with charcoal, blue AND orange, so the
+        # ring is drawn as three stacked traces: dark outer, white inner, fill.
+        if both.any():
+            fill = np.where(fc[both] < 0, cc[ref], cc[comp])
+            layers = [(13.0, "rgba(0,0,0,0)", "#2B2B2B", 2.6),
+                      (10.0, "rgba(0,0,0,0)", "#FFFFFF", 2.4),
+                      (6.6, fill, None, 0)]
+            for i, (size, mcol, edge, ew) in enumerate(layers):
+                top = i == len(layers) - 1
+                fig.add_trace(go.Scatter(
+                    x=fc[both], y=y[both], mode="markers",
+                    name="significant in both methods",
+                    legendgroup="significant in both methods",
+                    # the key shows the RING, not the fill: the fill colour
+                    # varies by direction and plotly would show only the first
+                    showlegend=(c == 1 and i == 0),
+                    marker=dict(color=mcol, size=size,
+                                line=dict(width=ew, color=edge or "rgba(0,0,0,0)")),
+                    customdata=cd[both] if top else None,
+                    hovertemplate=hov(k) if top else None,
+                    hoverinfo=None if top else "skip"), row=1, col=c)
         fig.add_hline(y=-np.log10(thr), line=dict(
             color=cfg["figures"]["annotation_red"], width=1, dash="dash"),
             row=1, col=c)
@@ -4202,10 +4230,6 @@ def conclusion_interactive(cfg, out, long, cn, pfx):
     html = f"""<!doctype html><html><head><meta charset="utf-8">
 <title>{comp} vs {ref}: filtered Biozentrum against proDA</title>{CONC_CSS}</head>
 <body><div class="wrap">
-<h1>{comp} vs {ref}: the delivered analysis and proDA, on one protein set</h1>
-<p class="sub">Both panels show the same {len(s)} protein groups — those detected in at
-least three replicates of each condition. proDA supports {len(shared)} of Biozentrum's
-{len(B)}.</p>
 <div class="note">The coverage filter is <b>descriptive</b>: it changes only which
 proteins are shown. Each method keeps its own fold change and its own q-value; nothing is
 recomputed and no multiple-testing correction is re-applied. Ringed points are significant

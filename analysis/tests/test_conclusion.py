@@ -129,15 +129,23 @@ def test_interactive_matches_the_static_counts_and_needs_no_webgl(cfg, long, bui
         for c, (k, _) in enumerate(F.CONC, start=1):
             axis = "x" + ("" if c == 1 else str(c))
             tr = [t for t in fig.data if t.xaxis == axis]
-            drawn = sum(len(t.x) for t in tr)
             est = int(s[f"estimable_{k}"].sum())
-            # the four traces partition the panel: a protein in the agreed set
-            # is drawn once, in the "both" trace, not again by direction
-            assert drawn == est, f"{cn}/{k}: {drawn} drawn for {est} estimable"
-            both = sum(len(t.x) for t in tr if t.name == "significant in both methods")
+            # the agreed set is drawn as three stacked traces to make the halo;
+            # only the top one carries customdata, so counting hoverable points
+            # counts each protein once
+            real = [t for t in tr if t.customdata is not None]
+            drawn = sum(len(t.x) for t in real)
+            assert drawn == est, f"{cn}/{k}: {drawn} hoverable for {est} estimable"
+            both = sum(len(t.x) for t in real
+                       if t.name == "significant in both methods")
             assert both == len(sets["all_impute"] & sets["all_proda"])
-            sig = sum(len(t.x) for t in tr if not t.name.startswith("not"))
+            sig = sum(len(t.x) for t in real if not t.name.startswith("not"))
             assert sig == len(sets[k]), f"{cn}/{k}: {sig} significant drawn"
+            # and the halo layers sit under the point they ring, never over it
+            halo = [t for t in tr if t.customdata is None
+                    and t.name == "significant in both methods"]
+            assert len(halo) == (2 if both else 0), f"{cn}/{k}: {len(halo)} halo layers"
+            assert all(len(t.x) == both for t in halo)
         bars = [t for t in fig.data if t.type == "bar"]
         assert len(bars) == 1
         assert list(bars[0].x) == [len(sets["all_proda"] - sets["all_impute"]),
