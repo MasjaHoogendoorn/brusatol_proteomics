@@ -351,7 +351,7 @@ def test_biozentrum_volcano_uses_only_the_delivered_statistics(cfg):
 
 
 def test_biozentrum_workbook_matches_the_figure_point_for_point(cfg):
-    """The Excel must be the figure's contents, not a near-miss of them."""
+    """The workbook must be the figure's contents, not a near-miss of them."""
     pytest.importorskip("plotly")
     xl = (cfg["output_dir"] / "figures" / "interactive"
           / "proteoflux_biozentrum_volcano_filter_comparison.xlsx")
@@ -363,16 +363,21 @@ def test_biozentrum_workbook_matches_the_figure_point_for_point(cfg):
         cfg, long,
         pd.read_csv(d / "integrated_results.csv.gz", dtype={"protein_id": str}),
         pfx, q_col="q_original", published_only=True)
-    pts = pd.read_excel(xl, sheet_name="Points")
+    summary = pd.read_excel(xl, sheet_name="Summary")
     for r, cn in enumerate(cfg["contrasts"]):
+        name = cn.replace("_vs_", " vs ")
+        sheet = pd.read_excel(xl, sheet_name=name)
+        assert len(sheet) == 3582, f"{name}: one row per protein expected"
+        assert not sheet.protein.duplicated().any(), f"{name}: duplicated proteins"
         for c, s in enumerate(["original", "coverage", "biology", "combined"]):
             axis = "x" + ("" if (r == 0 and c == 0) else str(r * 4 + c + 1))
             tr = [t for t in fig.data if t.xaxis == axis]
             lab = F.CONTRAST_LABEL[s].replace("$\\geq$", ">=")
-            sub = pts[(pts.contrast == cn.replace("_vs_", " vs ")) & (pts.panel == lab)]
-            assert len(sub) == sum(len(t.x) for t in tr), f"{cn}/{s}: row count"
-            assert int(sub.significant.sum()) == sum(
-                len(t.x) for t in tr if not t.name.startswith("not")), f"{cn}/{s}: sig"
-    # the q in the sheet is ProteoFlux's own, so it cannot vary between panels
-    spread = pts.groupby(["contrast", "protein_id"]).q_proteoflux.nunique()
-    assert (spread == 1).all(), "q_proteoflux differs between panels; it must not"
+            shown = sheet[f"shown in {lab}"].fillna("") == "yes"
+            sig = (sheet.significant.fillna("") == "yes") & shown
+            assert int(shown.sum()) == sum(len(t.x) for t in tr), f"{name}/{s}: drawn"
+            assert int(sig.sum()) == sum(
+                len(t.x) for t in tr if not t.name.startswith("not")), f"{name}/{s}: sig"
+            row = summary[(summary.contrast == name) & (summary.panel == lab)].iloc[0]
+            assert int(row["proteins drawn"]) == int(shown.sum())
+            assert int(row["significant"]) == int(sig.sum())
