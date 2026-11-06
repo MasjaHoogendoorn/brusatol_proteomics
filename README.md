@@ -23,6 +23,7 @@ inputs ─► 1 validate + QC ─► 2 preprocessing ─► 3 differential ─�
 | 4b | `04b_contrast_filtering.py` + `pf_refit.py` | **The current filtering stage.** Per-contrast coverage (>=3/5 in both compared conditions): what is rescued, which published results survive descriptively, and what survives refitting with ProteoFlux's own code. | `results/filtering/{contrast,refit}` |
 | 7 | `07_two_by_two.py` + `07b_two_by_two_compare.py` | Normalisation reference x inference method, as a controlled 2x2 on one fixed protein set: all·impute (**A**, the delivered analysis), cc·impute (**B**), all·proDA (**C**), cc·proDA (**D**). All four use the same 3582 protein groups, the same 15 runs and one three-condition design; coverage and the PI exclusions annotate the output and filter nothing. | `results/two_by_two` |
 | 5 | `05_figures.py` | — | `results/figures/{main,supplementary,filtering,two_by_two}` |
+| 11 | `11_presentation_overlap.py` | Presentation slides: five analytical configurations per contrast, and which protein groups are significant in all five. Redraws stage 7; fits nothing. | `results/figures/presentation`, `results/presentation` |
 | 10 | `10_conclusion.py` | The conclusion: the delivered analysis and proDA on one coverage-filtered protein set, and what they agree on. Redraws stages 4b and 7; fits nothing. | `results/figures/conclusion`, `results/conclusion` |
 | 9 | `09_detection_heatmap.py` | Exploratory coverage: in how many replicates of each condition was each protein actually detected? Counts only — no model, no imputed value, no test. | `results/figures/detection`, `results/detection` |
 | 8 | `08_method_comparison.py` | The delivered analysis against two alternatives, per contrast, for discussion: why does Biozentrum report so many more significant proteins than proDA, and what survives all three? Redraws stage 7's tables; fits nothing. | `results/figures/method_comparison`, `results/method_comparison` |
@@ -136,6 +137,21 @@ explicitly-named standalone copy and has a hand-edited title, so a rebuild leave
 alone. Its exact contents are also written beside it as
 `proteoflux_biozentrum_volcano_filter_comparison.xlsx` — one row per plotted point, with a
 test asserting the sheet and the figure agree panel by panel.
+
+**Presentation slides — stage 11, three contrasts**
+
+`results/figures/presentation/overlap_five_approaches_<contrast>.{pdf,svg,png,html}` is a
+16:9 slide: five volcano plots in a 2x3 grid plus an overlap summary in the sixth
+position. The five configurations are A original normalisation + limma as delivered,
+B common-reference + limma with the coverage and biological filters, C the delivered
+analysis with those same filters, D original normalisation + proDA, E common-reference
++ proDA. **The filter on B and C is descriptive**, so A and C carry identical statistics
+and differ only in which groups are shown; **no coverage- or biology-filtered proDA fit
+exists in this project**, so D and E are unfiltered and the five panels do not share one
+tested universe. Each panel states what it tested. Protein groups significant in all five
+are haloed in every panel. Overlap is assessed only among groups with a valid result in
+all five. Tables: `results/presentation/overlap_summary.csv` and
+`overlap_five_<contrast>.csv`.
 
 **Conclusion — stage 10, three contrasts**
 

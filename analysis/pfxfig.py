@@ -4249,3 +4249,406 @@ else 's'}</h2>
     if write_html_guarded(path, html):
         print(f"  {path.name}: {path.stat().st_size / 1e6:.1f} MB (offline)")
     return fig, path
+
+
+# --------------------------------------------------------------------------- #
+# PRESENTATION: five-way overlap (stage 11)                                    #
+#                                                                              #
+# The five analytical configurations as they EXIST in this repository. Only    #
+# the two limma arms are filtered: no coverage- or biology-filtered proDA fit  #
+# exists anywhere in the project, so C4 and C5 are the unfiltered 2x2 arms.    #
+# The filter on C2 and C3 is descriptive - it removes proteins and changes no  #
+# statistic - so C1 and C3 carry identical numbers and differ only in which    #
+# proteins are shown.                                                          #
+# --------------------------------------------------------------------------- #
+FIVE = [
+    ("C1", "all_impute", False, "Original norm + limma", "as delivered"),
+    ("C2", "cc_impute", True, "Common-ref norm + limma", "coverage + biology"),
+    ("C3", "all_impute", True, "Original norm + limma", "coverage + biology"),
+    ("C4", "all_proda", False, "Original norm + proDA", "unfiltered"),
+    ("C5", "cc_proda", False, "Common-ref norm + proDA", "unfiltered"),
+]
+
+
+def five_sets(long, cn, cfg):
+    """Per-configuration universe and hit set, plus the eligible intersection.
+
+    A configuration's universe is the proteins it has a valid estimate for,
+    after its own filter. "Eligible" is the intersection of all five
+    universes: a protein with no result in one arm cannot be in a five-way
+    overlap, and is excluded rather than counted as not significant.
+    """
+    thr = float(cfg["qvalue_threshold"])
+    s = long[long.contrast == cn].set_index("protein_id").sort_index()
+    combined = (s["passes_contrast_coverage"].to_numpy(dtype=bool)
+                & ~s["biologically_excluded"].to_numpy(dtype=bool))
+    uni, sig = {}, {}
+    for name, k, filt, _, _ in FIVE:
+        m = s[f"estimable_{k}"].to_numpy(dtype=bool)
+        if filt:
+            m = m & combined
+        uni[name] = set(s.index[m])
+        sig[name] = set(s.index[m & (s[f"q_{k}"].to_numpy(dtype=float) < thr)])
+    eligible = set.intersection(*uni.values())
+    shared = set.intersection(*sig.values())
+    return s, combined, uni, sig, eligible, shared
+
+
+def five_direction_agrees(s, shared):
+    """Same sign of log2FC in all five. Returns the subset that agrees."""
+    if not shared:
+        return set()
+    ids = sorted(shared)
+    fc = np.column_stack([s.loc[ids, f"log2fc_{k}"].to_numpy(dtype=float)
+                          for _, k, _, _, _ in FIVE])
+    ok = (np.sign(fc) == np.sign(fc[:, [0]])).all(axis=1)
+    return {p for p, keep in zip(ids, ok) if keep}
+
+
+def _five_panel(ax, s, name, k, filt, combined, cfg, cn, pfx, xlim, ymax, thr,
+                shared, fs):
+    """One configuration's volcano, on its own tested universe."""
+    up, down = pfx.contrast_conditions(cn)
+    cc = cfg["figures"]["condition_colors"]
+    m = s[f"estimable_{k}"].to_numpy(dtype=bool)
+    if filt:
+        m = m & combined
+    ids = s.index.to_numpy()[m]
+    fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[m]
+    q = s[f"q_{k}"].to_numpy(dtype=float)[m]
+    y = -np.log10(np.clip(q, 1e-300, None))
+    hit = q < thr
+    both = np.isin(ids, list(shared))
+
+    ax.plot(fc[~hit], y[~hit], ls="none", marker="o", ms=2.0, mfc="#D0D0D0",
+            mec="none", alpha=0.65, zorder=3, rasterized=True)
+    for sel, col in ((hit & ~both & (fc < 0), cc[down]),
+                     (hit & ~both & (fc > 0), cc[up])):
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=2.8, mfc=col, mec="none",
+                alpha=0.9, zorder=4, rasterized=True)
+    # the shared set: dark outer ring, white inner ring, direction colour. One
+    # ring colour cannot contrast with charcoal, blue and orange at once.
+    for sel, col in ((both & (fc < 0), cc[down]), (both & (fc > 0), cc[up])):
+        if not sel.any():
+            continue
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=9.5, mfc="none",
+                mec="#2B2B2B", mew=1.8, zorder=5)
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=7.8, mfc="none",
+                mec="white", mew=1.6, zorder=6)
+        ax.plot(fc[sel], y[sel], ls="none", marker="o", ms=5.2, mfc=col, mec="none",
+                zorder=7)
+    ax.axhline(-np.log10(thr), color=cfg["figures"]["annotation_red"], lw=0.8,
+               ls=(0, (3, 2)), zorder=2)
+    ax.set_xlim(*xlim); ax.set_ylim(-0.7, ymax)
+    ax.tick_params(labelsize=fs - 2.5)
+    minor_x(ax); minor_y(ax)
+    return int(m.sum()), int(hit.sum())
+
+
+def five_overlap_slide(cfg, out, man, long, cn, pfx, title=None):
+    """A 16:9 slide: five volcanoes in a 2x3 grid plus the overlap summary.
+
+    Sized and set for projection, not for print: larger type, fewer ticks, no
+    explanatory paragraph. The slide answers one question - do the approaches
+    agree on which proteins, not just how many.
+    """
+    thr = float(cfg["qvalue_threshold"])
+    comp, ref = pfx.contrast_conditions(cn)
+    cc = cfg["figures"]["condition_colors"]
+    s, combined, uni, sig, eligible, shared = five_sets(long, cn, cfg)
+    agree = five_direction_agrees(s, shared)
+    fs = 11.5
+
+    fig = plt.figure(figsize=(260 * MM, 146 * MM))
+    gs = fig.add_gridspec(2, 3, hspace=0.55, wspace=0.26,
+                          left=0.055, right=0.978, top=0.775, bottom=0.095)
+
+    fcs, ys = [], []
+    for _, k, filt, _, _ in FIVE:
+        m = s[f"estimable_{k}"].to_numpy(dtype=bool) & (combined if filt else True)
+        fcs.append(s[f"log2fc_{k}"].to_numpy(dtype=float)[m])
+        ys.append(-np.log10(np.clip(s[f"q_{k}"].to_numpy(dtype=float)[m], 1e-300, None)))
+    lo = min(np.nanmin(f) for f in fcs); hi = max(np.nanmax(f) for f in fcs)
+    pad = 0.04 * (hi - lo)
+    xlim = (np.floor((lo - pad) * 2) / 2, np.ceil((hi + pad) * 2) / 2)
+    ymax = np.ceil(max(np.nanmax(y) for y in ys)) * 1.08
+
+    for i, (name, k, filt, label, note) in enumerate(FIVE):
+        ax = fig.add_subplot(gs[i // 3, i % 3])
+        n_tested, n_sig = _five_panel(ax, s, name, k, filt, combined, cfg, cn, pfx,
+                                      xlim, ymax, thr, shared, fs)
+        removed = len(s) - n_tested
+        ax.set_title(f"{label}\n{note}", fontsize=fs - 0.5, pad=6, linespacing=1.5)
+        # counts go INSIDE the panel, as in the S5/S6 grids: a third line of
+        # title would collide with the two the configuration already needs
+        bb = dict(facecolor="white", edgecolor="none", pad=1.2, alpha=0.85)
+        ax.text(0.035, 0.975, f"{n_sig} significant", transform=ax.transAxes,
+                va="top", fontsize=fs - 2.0, fontweight="bold", bbox=bb, zorder=8)
+        ax.text(0.035, 0.885, f"{n_tested} tested"
+                + (f", {removed} not" if removed else ""),
+                transform=ax.transAxes, va="top", fontsize=fs - 3.2,
+                color="#5A5A5A", bbox=bb, zorder=8)
+        if i % 3 == 0:
+            ax.set_ylabel("q-value [$-$log$_{10}$]", fontsize=fs - 1.5)
+        if i // 3 == 1 or i == 2:
+            ax.set_xlabel("log$_2$ fold change", fontsize=fs - 1.5)
+        panel(ax, "ABCDE"[i], (-0.20 if i % 3 == 0 else -0.13, 1.34))
+
+    # ---- sixth position: the overlap summary ------------------------------ #
+    ax = fig.add_subplot(gs[1, 2])
+    ax.axis("off")
+    ax.text(0, 1.26, "Significant in all five approaches", fontsize=fs,
+            fontweight="bold", va="top", transform=ax.transAxes)
+    if not shared:
+        ax.text(0, 1.06, "No protein groups significant\nacross all five approaches.",
+                fontsize=fs - 0.5, va="top", transform=ax.transAxes,
+                linespacing=1.6)
+        ax.text(0, 0.80, f"{len(eligible)} protein groups were eligible\n"
+                         f"(a valid result in all five).",
+                fontsize=fs - 2.5, color="#5A5A5A", va="top",
+                transform=ax.transAxes, linespacing=1.6)
+    else:
+        same = "all in the same direction" if len(agree) == len(shared) else \
+               f"{len(agree)} in the same direction"
+        ax.text(0, 1.10, f"{len(shared)} protein group"
+                         f"{'' if len(shared) == 1 else 's'},\n{same}",
+                fontsize=fs - 2.0, color="#2B2B2B", va="top",
+                transform=ax.transAxes, linespacing=1.5)
+        rows = sorted(shared)
+        show = rows[:7]
+        yv = 0.80
+        ax.text(0.03, yv, "Gene", fontsize=fs - 3.0, fontweight="bold",
+                transform=ax.transAxes, va="top")
+        ax.text(0.46, yv, "Protein", fontsize=fs - 3.0, fontweight="bold",
+                transform=ax.transAxes, va="top")
+        yv -= 0.095
+        up2, down2 = pfx.contrast_conditions(cn)
+        for pid in show:
+            col = cc[up2] if float(s.loc[pid, "log2fc_all_impute"]) > 0 else cc[down2]
+            ax.plot([-0.035], [yv - 0.022], marker="o", ms=4.6, color=col,
+                    transform=ax.transAxes, clip_on=False)
+            ax.text(0.03, yv, str(s.loc[pid, "gene_names"])[:20],
+                    fontsize=fs - 3.2, transform=ax.transAxes, va="top")
+            ax.text(0.46, yv, str(s.loc[pid, "description"])[:34],
+                    fontsize=fs - 3.2, transform=ax.transAxes, va="top",
+                    color="#4A4A4A")
+            yv -= 0.095
+        if len(rows) > len(show):
+            ax.text(0.03, yv, f"...and {len(rows) - len(show)} more (see CSV)",
+                    fontsize=fs - 3.4, color="#777777", transform=ax.transAxes,
+                    va="top")
+            yv -= 0.095
+        ax.text(0.0, min(yv, 0.06), f"{len(eligible)} eligible "
+                                    f"(valid result in all five)",
+                fontsize=fs - 3.4, color="#5A5A5A", va="top",
+                transform=ax.transAxes)
+
+    # one key, stated once
+    x, ky = 0.055, 0.905
+    keys = [(f"higher in {ref}", cc[ref]), (f"higher in {comp}", cc[comp]),
+            ("not significant", "#D0D0D0")]
+    for txt, col in keys:
+        fig.add_artist(plt.Line2D([x], [ky], marker="o", ms=5.0, color=col,
+                                  linestyle="none"))
+        fig.text(x + 0.010, ky, txt, fontsize=fs - 2.0, va="center", color="#2B2B2B")
+        x += 0.030 + 0.0056 * len(txt)
+    for ms, mec, mew in ((8.4, "#2B2B2B", 1.6), (6.8, "white", 1.5)):
+        fig.add_artist(plt.Line2D([x + 0.006], [ky], marker="o", ms=ms,
+                                  markerfacecolor="none", markeredgecolor=mec,
+                                  markeredgewidth=mew, linestyle="none"))
+    fig.add_artist(plt.Line2D([x + 0.006], [ky], marker="o", ms=4.6,
+                              markerfacecolor="#767676", markeredgecolor="none",
+                              linestyle="none"))
+    fig.text(x + 0.020, ky, "significant in all five", fontsize=fs - 2.0,
+             va="center", color="#2B2B2B")
+
+    fig.text(0.055, 0.965, title or
+             f"{comp} vs {ref}: Significant protein overlap across analytical "
+             f"approaches", fontsize=fs + 4.5, fontweight="bold", va="center")
+
+    save(fig, out, f"overlap_five_approaches_{cn}", cfg,
+         five_caption(cn, comp, ref, s, uni, sig, eligible, shared, agree, thr), man)
+    return s, uni, sig, eligible, shared, agree
+
+
+def five_caption(cn, comp, ref, s, uni, sig, eligible, shared, agree, thr):
+    parts = ", ".join(f"{n} {len(sig[n])}" for n, *_ in FIVE)
+    return (
+        f"**{comp} vs {ref}: five analytical configurations, and what they agree on.** "
+        f"A original normalisation with `lc_conmed` + limma, as delivered. B "
+        f"common-reference normalisation with the same model, restricted to protein "
+        f"groups with at least three observed values in both conditions and not on the "
+        f"PI exclusion list. C the delivered analysis restricted to that same protein "
+        f"set. D original normalisation with proDA. E common-reference normalisation "
+        f"with proDA. **The filter on B and C is descriptive**: it removes protein "
+        f"groups and changes no statistic, so A and C carry identical numbers and "
+        f"differ only in which groups are shown. **No coverage- or biology-filtered "
+        f"proDA fit exists in this project**, so D and E are unfiltered, and the five "
+        f"panels therefore do not share one tested universe - each panel states how "
+        f"many groups it tested and how many it could not. Axes are shared. Points are "
+        f"coloured by the condition they are higher in once q < {thr:g} and grey "
+        f"otherwise. Protein groups significant in **all five** are haloed in every "
+        f"panel: a dark outer ring and a white inner ring around the direction colour, "
+        f"because no single ring colour contrasts with charcoal, blue and orange "
+        f"alike. Significant counts: {parts}. Of the {len(eligible)} protein groups "
+        f"with a valid result in all five, {len(shared)} are significant in all five"
+        + (f", all {len(agree)} of them in the same direction." if shared and
+           len(agree) == len(shared) else
+           (f", of which {len(agree)} agree in direction." if shared else "."))
+        + " Agreement between analyses of one dataset is a robustness comparison "
+          "between methods, not biological validation.")
+
+
+def five_overlap_interactive(cfg, out, long, cn, pfx, title=None):
+    """The same slide, hoverable, with the overlap table beneath.
+
+    go.Scatter only, so it renders without WebGL.
+    """
+    import json
+    from plotly.subplots import make_subplots
+    import plotly.graph_objects as go
+
+    thr = float(cfg["qvalue_threshold"])
+    comp, ref = pfx.contrast_conditions(cn)
+    cc = cfg["figures"]["condition_colors"]
+    s, combined, uni, sig, eligible, shared = five_sets(long, cn, cfg)
+    agree = five_direction_agrees(s, shared)
+
+    titles, mats = [], []
+    for name, k, filt, label, note in FIVE:
+        m = s[f"estimable_{k}"].to_numpy(dtype=bool) & (combined if filt else True)
+        mats.append(m)
+        n_sig = int((m & (s[f"q_{k}"].to_numpy(dtype=float) < thr)).sum())
+        titles.append(f"{label} — {note}<br><span style='font-size:11px;"
+                      f"color:#5A5A5A'>{n_sig} significant of {int(m.sum())} "
+                      f"tested</span>")
+    fig = make_subplots(rows=2, cols=3, subplot_titles=titles + [""],
+                        horizontal_spacing=0.065, vertical_spacing=0.18)
+
+    lo = min(np.nanmin(s[f"log2fc_{k}"].to_numpy(dtype=float)[m])
+             for (_, k, _, _, _), m in zip(FIVE, mats))
+    hi = max(np.nanmax(s[f"log2fc_{k}"].to_numpy(dtype=float)[m])
+             for (_, k, _, _, _), m in zip(FIVE, mats))
+    pad = 0.04 * (hi - lo)
+    ymax = max(np.nanmax(-np.log10(np.clip(
+        s[f"q_{k}"].to_numpy(dtype=float)[m], 1e-300, None)))
+        for (_, k, _, _, _), m in zip(FIVE, mats)) * 1.08
+
+    for i, ((name, k, filt, label, note), m) in enumerate(zip(FIVE, mats)):
+        r, c = i // 3 + 1, i % 3 + 1
+        ids = s.index.to_numpy()[m]
+        fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[m]
+        q = s[f"q_{k}"].to_numpy(dtype=float)[m]
+        y = -np.log10(np.clip(q, 1e-300, None))
+        hit = q < thr
+        both = np.isin(ids, list(shared))
+        sub = s[m]
+        cd = np.column_stack([
+            ids, sub["gene_names"].astype(str).to_numpy(),
+            sub["description"].astype(str).str.slice(0, 60).to_numpy(),
+            [f"{v:.2e}" for v in q],
+            np.where(both, "significant in all five", "")])
+        hov = (f"<b>%{{customdata[0]}}</b>  %{{customdata[1]}}<br>"
+               "%{customdata[2]}<br>"
+               f"<b>{label}, {note}</b><br>"
+               "log2FC %{x:.2f} &nbsp; q %{customdata[3]}<br>"
+               "%{customdata[4]}<extra></extra>")
+        for nm, selm, colour, size in (
+                ("not significant", ~hit, "#D0D0D0", 4.0),
+                (f"higher in {ref}", hit & ~both & (fc < 0), cc[ref], 5.6),
+                (f"higher in {comp}", hit & ~both & (fc > 0), cc[comp], 5.6)):
+            if not selm.any():
+                continue
+            fig.add_trace(go.Scatter(
+                x=fc[selm], y=y[selm], mode="markers", name=nm, legendgroup=nm,
+                showlegend=(i == 0),
+                marker=dict(color=colour, size=size, line=dict(width=0), opacity=0.85),
+                customdata=cd[selm], hovertemplate=hov), row=r, col=c)
+        if both.any():
+            fill = np.where(fc[both] < 0, cc[ref], cc[comp])
+            for j, (size, mcol, edge, ew) in enumerate(
+                    [(15.0, "rgba(0,0,0,0)", "#2B2B2B", 2.8),
+                     (11.6, "rgba(0,0,0,0)", "#FFFFFF", 2.6),
+                     (7.4, fill, None, 0)]):
+                top = j == 2
+                fig.add_trace(go.Scatter(
+                    x=fc[both], y=y[both], mode="markers",
+                    name="significant in all five",
+                    legendgroup="significant in all five",
+                    showlegend=(i == 0 and j == 0),
+                    marker=dict(color=mcol, size=size,
+                                line=dict(width=ew, color=edge or "rgba(0,0,0,0)")),
+                    customdata=cd[both] if top else None,
+                    hovertemplate=hov if top else None,
+                    hoverinfo=None if top else "skip"), row=r, col=c)
+        fig.add_hline(y=-np.log10(thr), line=dict(
+            color=cfg["figures"]["annotation_red"], width=1, dash="dash"),
+            row=r, col=c)
+        fig.update_xaxes(range=[lo - pad, hi + pad], row=r, col=c,
+                         title_text="log2 fold change" if (r == 2 or i == 2) else None)
+        fig.update_yaxes(range=[-0.7, ymax], row=r, col=c,
+                         title_text="q-value [−log10]" if c == 1 else None)
+    fig.update_xaxes(visible=False, row=2, col=3)
+    fig.update_yaxes(visible=False, row=2, col=3)
+
+    fig.update_layout(
+        template="simple_white", height=760,
+        margin=dict(l=70, r=30, t=120, b=60),
+        font=dict(family="Arial, Helvetica, Liberation Sans, sans-serif", size=12),
+        hoverlabel=dict(font_size=11, align="left", bgcolor="white"),
+        legend=dict(orientation="h", y=1.10, x=0, yanchor="bottom",
+                    itemsizing="constant"),
+    )
+
+    cols = ["Protein", "Gene", "Description"] + [
+        f"{n} {w}" for n, *_ in FIVE for w in ("log2FC", "q")]
+    rows = []
+    for pid in sorted(shared):
+        r = [pid, str(s.loc[pid, "gene_names"]), str(s.loc[pid, "description"])[:110]]
+        for _, k, _, _, _ in FIVE:
+            r.append(float(f'{float(s.loc[pid, f"log2fc_{k}"]):.6g}'))
+            r.append(float(f'{float(s.loc[pid, f"q_{k}"]):.6g}'))
+        rows.append(r)
+    payload = {"columns": cols, "rows": rows,
+               "numeric": list(range(3, len(cols))),
+               "qcols": [3 + 2 * i + 1 for i in range(len(FIVE))],
+               "contrast": cn}
+
+    if shared:
+        head = (f"<h2>Significant in all five approaches — {len(shared)} protein "
+                f"group{'' if len(shared) == 1 else 's'}"
+                + (", all in the same direction</h2>" if len(agree) == len(shared)
+                   else f", {len(agree)} in the same direction</h2>"))
+        tbl = ('<div class="bar"><button id="c-csv" type="button">Download CSV'
+               '</button></div><div id="c-table"></div>')
+    else:
+        head = "<h2>Significant in all five approaches</h2>"
+        tbl = ('<p class="sub"><b>No protein groups significant across all five '
+               'approaches.</b></p><div id="c-table"></div>')
+
+    body = fig.to_html(include_plotlyjs=True, full_html=False, div_id="five-plot",
+                       config={"displaylogo": False,
+                               "toImageButtonOptions": {"format": "png", "scale": 3}})
+    html = f"""<!doctype html><html><head><meta charset="utf-8">
+<title>{comp} vs {ref}: overlap across five approaches</title>{CONC_CSS}</head>
+<body><div class="wrap">
+<h1>{title or f"{comp} vs {ref}: Significant protein overlap across analytical approaches"}</h1>
+<div class="note">Five configurations as they exist in this project. The filter on B and
+C is <b>descriptive</b> — it removes protein groups and changes no statistic, so A and C
+carry identical numbers and differ only in which groups are shown. No coverage- or
+biology-filtered proDA fit exists here, so D and E are unfiltered; the panels therefore
+do not share one tested universe, and each states what it tested. Overlap is assessed
+only among the {len(eligible)} groups with a valid result in all five. Agreement between
+analyses of one dataset is a robustness comparison between methods, not biological
+validation.</div>
+{body}
+{head}
+{tbl}
+</div>
+<script>window.CONCLUSION_DATA = {json.dumps(payload, separators=(",", ":"))};</script>
+{CONC_JS if shared else ""}
+</body></html>"""
+    path = out / f"overlap_five_approaches_{cn}.html"
+    if write_html_guarded(path, html):
+        print(f"  {path.name}: {path.stat().st_size / 1e6:.1f} MB (offline)")
+    return fig, path

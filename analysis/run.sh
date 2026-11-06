@@ -12,6 +12,7 @@
 #                                       results/method_comparison
 #   stage 9  detection heatmap        -> results/figures/detection, results/detection
 #   stage 10 conclusion               -> results/figures/conclusion, results/conclusion
+#   stage 11 presentation slides      -> results/figures/presentation, results/presentation
 #   stage 6  PRONE export            -> results/prone_export
 #
 # Stage 3 needs R with Bioconductor proDA (environment-r.yml). Point
@@ -47,6 +48,8 @@ echo "== 8 method comparison =="   ; "$PYTHON" 08_method_comparison.py "$CONFIG"
 echo "== 9 detection heatmap =="    ; "$PYTHON" 09_detection_heatmap.py "$CONFIG"
 # Stage 10 redraws stages 4b and 7 side by side; it fits nothing.
 echo "== 10 conclusion =="           ; "$PYTHON" 10_conclusion.py "$CONFIG"
+# Stage 11 redraws stage 7 as presentation slides; it fits nothing.
+echo "== 11 presentation =="         ; "$PYTHON" 11_presentation_overlap.py "$CONFIG"
 # Hand-off for the external PRONE normalisation benchmark; not part of the analysis
 # chain, so it is cheap and always run.
 echo "== 6 PRONE export =="        ; "$PYTHON" 06_export_prone.py  "$CONFIG"
