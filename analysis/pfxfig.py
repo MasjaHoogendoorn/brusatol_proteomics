@@ -4306,13 +4306,21 @@ else 's'}</h2>
 # statistic - so C1 and C3 carry identical numbers and differ only in which    #
 # proteins are shown.                                                          #
 # --------------------------------------------------------------------------- #
+# Ordered as the slide reads: the three limma panels across the top, the two
+# proDA panels beneath, the overlap summary in the sixth position. The name is
+# the panel letter, so a row of the summary CSV and a panel of the figure
+# cannot drift apart. A and B are the same statistics on different protein
+# sets - the filter is descriptive - which is why they sit side by side.
 FIVE = [
-    ("C1", "all_impute", False, "Original norm + limma", "as delivered"),
-    ("C2", "cc_impute", True, "Common-ref norm + limma", "coverage + biology"),
-    ("C3", "all_impute", True, "Original norm + limma", "coverage + biology"),
-    ("C4", "all_proda", False, "Original norm + proDA", "unfiltered"),
-    ("C5", "cc_proda", False, "Common-ref norm + proDA", "unfiltered"),
+    ("A", "all_impute", False, "Original limma", "Original normalization"),
+    ("B", "all_impute", True, "Filtered limma", "Original normalization"),
+    ("C", "cc_impute", True, "Filtered limma", "Common-reference normalization"),
+    ("D", "all_proda", False, "proDA", "Original normalization"),
+    ("E", "cc_proda", False, "proDA", "Common-reference normalization"),
 ]
+FIVE_FOOTNOTE = ("Filtered: at least 3 of 5 detected replicates in both compared "
+                 "conditions, and the PI biological exclusions. The filter removes "
+                 "protein groups and changes no statistic.")
 
 
 def five_sets(long, cn, cfg):
@@ -4413,7 +4421,7 @@ def five_overlap_slide(cfg, out, man, long, cn, pfx, title=None):
 
     fig = plt.figure(figsize=(260 * MM, 146 * MM))
     gs = fig.add_gridspec(2, 3, hspace=0.55, wspace=0.26,
-                          left=0.055, right=0.978, top=0.775, bottom=0.095)
+                          left=0.055, right=0.978, top=0.775, bottom=0.125)
 
     fcs, ys = [], []
     for _, k, filt, _, _ in FIVE:
@@ -4444,11 +4452,12 @@ def five_overlap_slide(cfg, out, man, long, cn, pfx, title=None):
             ax.set_ylabel("q-value [$-$log$_{10}$]", fontsize=fs - 1.5)
         if i // 3 == 1 or i == 2:
             ax.set_xlabel("log$_2$ fold change", fontsize=fs - 1.5)
-        panel(ax, "ABCDE"[i], (-0.20 if i % 3 == 0 else -0.13, 1.34))
+        panel(ax, name, (-0.20 if i % 3 == 0 else -0.13, 1.34))
 
     # ---- sixth position: the overlap summary ------------------------------ #
     ax = fig.add_subplot(gs[1, 2])
     ax.axis("off")
+    panel(ax, "F", (-0.13, 1.34))
     ax.text(0, 1.26, "Significant in all five approaches", fontsize=fs,
             fontweight="bold", va="top", transform=ax.transAxes)
     if not shared:
@@ -4514,6 +4523,8 @@ def five_overlap_slide(cfg, out, man, long, cn, pfx, title=None):
     fig.text(x + 0.020, ky, "significant in all five", fontsize=fs - 2.0,
              va="center", color="#2B2B2B")
 
+    fig.text(0.055, 0.022, FIVE_FOOTNOTE, fontsize=fs - 3.4, color="#6A6A6A",
+             va="bottom", ha="left")
     fig.text(0.055, 0.965, title or
              f"{comp} vs {ref}: Significant protein overlap across analytical "
              f"approaches", fontsize=fs + 4.5, fontweight="bold", va="center")
@@ -4527,13 +4538,14 @@ def five_caption(cn, comp, ref, s, uni, sig, eligible, shared, agree, thr):
     parts = ", ".join(f"{n} {len(sig[n])}" for n, *_ in FIVE)
     return (
         f"**{comp} vs {ref}: five analytical configurations, and what they agree on.** "
-        f"A original normalisation with `lc_conmed` + limma, as delivered. B "
-        f"common-reference normalisation with the same model, restricted to protein "
-        f"groups with at least three observed values in both conditions and not on the "
-        f"PI exclusion list. C the delivered analysis restricted to that same protein "
-        f"set. D original normalisation with proDA. E common-reference normalisation "
-        f"with proDA. **The filter on B and C is descriptive**: it removes protein "
-        f"groups and changes no statistic, so A and C carry identical numbers and "
+        f"The top row is `lc_conmed` + limma: A as delivered, on every protein group; "
+        f"B the same analysis restricted to groups with at least three observed values "
+        f"in both compared conditions and not on the PI exclusion list; C that same "
+        f"protein set with the normalisation reference changed to the 2117 groups "
+        f"measured in all 15 runs. The bottom row is proDA: D on the original "
+        f"normalisation, E on the common-reference one. **The filter on B and C is "
+        f"descriptive**: it removes protein groups and changes no statistic, so A and B "
+        f"carry identical numbers and "
         f"differ only in which groups are shown. **No coverage- or biology-filtered "
         f"proDA fit exists in this project**, so D and E are unfiltered, and the five "
         f"panels therefore do not share one tested universe - each panel states how "
@@ -4573,9 +4585,10 @@ def five_overlap_interactive(cfg, out, long, cn, pfx, title=None):
         m = s[f"estimable_{k}"].to_numpy(dtype=bool) & (combined if filt else True)
         mats.append(m)
         n_sig = len(sig[name])
-        titles.append(f"{label} — {note}<br><span style='font-size:11px;"
-                      f"color:#5A5A5A'>{n_sig} significant of {int(m.sum())} "
-                      f"tested</span>")
+        titles.append(f"<b>{name}</b> &nbsp; {label}<br>"
+                      f"<span style='font-size:12px;color:#333'>{note}</span><br>"
+                      f"<span style='font-size:11px;color:#5A5A5A'>{n_sig} "
+                      f"significant of {int(m.sum())} tested</span>")
     fig = make_subplots(rows=2, cols=3, subplot_titles=titles + [""],
                         horizontal_spacing=0.065, vertical_spacing=0.18)
 
@@ -4604,7 +4617,7 @@ def five_overlap_interactive(cfg, out, long, cn, pfx, title=None):
             np.where(both, "significant in all five", "")])
         hov = (f"<b>%{{customdata[0]}}</b>  %{{customdata[1]}}<br>"
                "%{customdata[2]}<br>"
-               f"<b>{label}, {note}</b><br>"
+               f"<b>{name} &nbsp; {label}, {note}</b><br>"
                "log2FC %{x:.2f} &nbsp; q %{customdata[3]}<br>"
                "%{customdata[4]}<extra></extra>")
         for nm, selm, colour, size in (
@@ -4649,11 +4662,12 @@ def five_overlap_interactive(cfg, out, long, cn, pfx, title=None):
     fig.update_yaxes(visible=False, row=2, col=3)
 
     fig.update_layout(
-        template="simple_white", height=760,
-        margin=dict(l=70, r=30, t=120, b=60),
+        template="simple_white", height=790,
+        margin=dict(l=70, r=30, t=170, b=60),
         font=dict(family="Arial, Helvetica, Liberation Sans, sans-serif", size=12),
         hoverlabel=dict(font_size=11, align="left", bgcolor="white"),
-        legend=dict(orientation="h", y=1.10, x=0, yanchor="bottom",
+        # the three-line subplot titles are tall; the legend has to clear them
+        legend=dict(orientation="h", y=1.19, x=0, yanchor="bottom",
                     itemsizing="constant"),
     )
 
@@ -4690,9 +4704,8 @@ def five_overlap_interactive(cfg, out, long, cn, pfx, title=None):
 <title>{comp} vs {ref}: overlap across five approaches</title>{CONC_CSS}</head>
 <body><div class="wrap">
 <h1>{title or f"{comp} vs {ref}: Significant protein overlap across analytical approaches"}</h1>
-<div class="note">Five configurations as they exist in this project. The filter on B and
-C is <b>descriptive</b> — it removes protein groups and changes no statistic, so A and C
-carry identical numbers and differ only in which groups are shown. No coverage- or
+<div class="note"><b>{FIVE_FOOTNOTE}</b><br>Top row limma, bottom row proDA. A and B
+carry identical statistics and differ only in which groups are shown. No coverage- or
 biology-filtered proDA fit exists here, so D and E are unfiltered; the panels therefore
 do not share one tested universe, and each states what it tested. Overlap is assessed
 only among the {len(eligible)} groups with a valid result in all five. Agreement between

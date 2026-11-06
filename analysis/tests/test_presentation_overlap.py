@@ -65,13 +65,22 @@ def test_no_coverage_or_biology_filtered_proda_fit_exists(cfg):
             "a 2x2 arm is no longer on the full protein set"
 
 
-def test_configurations_a_and_c_are_the_same_statistics(cfg, built):
-    """The filter is descriptive, so A and C differ only in what is shown."""
+def test_configurations_a_and_b_are_the_same_statistics(cfg, built):
+    """The filter is descriptive, so A and B differ only in what is shown."""
     for cn, (s, combined, uni, sig, eligible, shared) in built.items():
-        assert uni["C3"] < uni["C1"] or uni["C3"] <= uni["C1"]
-        assert (sig["C1"] & eligible) == (sig["C3"] & eligible), \
-            f"{cn}: A and C disagree inside the eligible set; the filter is not " \
+        assert uni["B"] <= uni["A"], f"{cn}: the filtered universe is not a subset"
+        assert (sig["A"] & eligible) == (sig["B"] & eligible), \
+            f"{cn}: A and B disagree inside the eligible set; the filter is not " \
             "descriptive any more"
+
+
+def test_panel_letters_match_the_configuration_names(cfg):
+    """A row of the summary CSV names the panel it describes."""
+    assert [n for n, *_ in F.FIVE] == ["A", "B", "C", "D", "E"]
+    # top row limma, bottom row proDA
+    assert [k for _, k, *_ in F.FIVE] == [
+        "all_impute", "all_impute", "cc_impute", "all_proda", "cc_proda"]
+    assert [f for _, _, f, _, _ in F.FIVE] == [False, True, True, False, False]
 
 
 def test_fold_change_directions_are_consistent_across_the_five(cfg, built):
