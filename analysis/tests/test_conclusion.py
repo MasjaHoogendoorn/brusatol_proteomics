@@ -56,32 +56,46 @@ def test_the_filtered_set_is_the_contrast_specific_coverage_rule(cfg, built):
         assert len(s) == want, f"{cn}: {len(s)} proteins, stage 4b kept {want}"
 
 
-def test_the_biozentrum_panel_reproduces_the_descriptive_result(cfg, built):
-    """Not a new analysis: the same number stage 4b already reports."""
-    d = cfg["output_dir"] / "filtering" / "contrast" / "analysis_a_by_strategy.csv"
+def test_the_biozentrum_panel_reproduces_the_s5_panel(cfg, built):
+    """Not a new analysis: the same protein groups S5 already draws.
+
+    Significance here is q < 0.05 AND |log2FC| >= 1 on the coverage-filtered
+    set, which is exactly S5's "Contrast-specific >=3/5" panel. Re-derived from
+    stage 4b's per-protein table rather than taken from a summary column, so a
+    change in either place is caught.
+    """
+    d = cfg["output_dir"] / "filtering" / "contrast" / "analysis_a_per_protein.csv.gz"
     if not d.exists():
         pytest.skip("stage 4b tables not built")
-    a = pd.read_csv(d)
+    long = pd.read_csv(d, dtype={"protein_id": str})
+    thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg["log2fc_threshold"])
     for cn, (_, sets) in built.items():
-        want = int(a[(a.contrast == cn)
-                     & (a.strategy == "coverage")].significant_original_q.iloc[0])
-        assert len(sets["all_impute"]) == want, \
-            f"{cn}: {len(sets['all_impute'])} vs stage 4b's {want}"
+        t = long[(long.contrast == cn) & (long.strategy == "coverage") & long.retained]
+        want = set(t.protein_id[(t.q_original < thr) & (t.log2fc.abs() >= fcthr)])
+        assert sets["all_impute"] == want, \
+            f"{cn}: {len(sets['all_impute'])} drawn, S5 draws {len(want)}"
 
 
 def test_no_statistic_is_recomputed_for_the_figure(cfg, long, built):
-    """Each panel reads its own method's q straight from the 2x2 table."""
+    """Each panel reads its own method's q straight from the 2x2 table.
+
+    Significance is q < 0.05 AND |log2FC| >= 1, the project contract.
+    """
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg["log2fc_threshold"])
     for cn, (s, sets) in built.items():
         src = long[long.contrast == cn].set_index("protein_id")
         for k, _ in F.CONC:
             for pid in list(sets[k])[:40]:
                 assert bool(src.loc[pid, f"estimable_{k}"])
                 assert float(src.loc[pid, f"q_{k}"]) < thr
+                assert abs(float(src.loc[pid, f"log2fc_{k}"])) >= fcthr
             # and nothing significant was left out
             est = s[f"estimable_{k}"].to_numpy(dtype=bool)
             q = s[f"q_{k}"].to_numpy(dtype=float)
-            assert int((est & (q < thr)).sum()) == len(sets[k])
+            fc = s[f"log2fc_{k}"].to_numpy(dtype=float)
+            assert int((est & (q < thr) & (np.abs(fc) >= fcthr)).sum()) == len(sets[k])
 
 
 def test_the_three_agreement_counts_partition_the_union(cfg, built):

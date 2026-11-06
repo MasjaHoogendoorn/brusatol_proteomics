@@ -2425,6 +2425,7 @@ def _tidy_sheets(xw, sheets):
 # deliberately descriptive rather than lettered: conditions in this experiment #
 # are already called A and B.                                                  #
 # --------------------------------------------------------------------------- #
+SUF = " and |log$_2$ fold change| $\\geq$ 1, the dotted guides,"
 CMP_METHODS = ["all_impute", "cc_impute", "all_proda"]
 CMP_LABEL = {"all_impute": "Biozentrum",
              "cc_impute": "Common-reference normalization",
@@ -2460,17 +2461,21 @@ def cmp_slice(long, cn):
     return long[long.contrast == cn].set_index("protein_id").sort_index()
 
 
-def cmp_sig_sets(s, thr):
-    """{method: set(protein_id)} at q < thr, each from its own q column.
+def cmp_sig_sets(s, thr, fcthr=1.0):
+    """{method: set(protein_id)} significant under each method's own result.
 
-    A protein a method could not estimate is not in that method's set; it is
-    never counted as "not significant" on another method's behalf.
+    Significant means q < `thr` AND |log2 fold change| >= `fcthr`, the project
+    contract stated in config.yaml and used by the S5/S6 grids. A protein a
+    method could not estimate is not in that method's set; it is never counted
+    as "not significant" on another method's behalf.
     """
     out = {}
     for k in CMP_METHODS:
         q = s[f"q_{k}"].to_numpy(dtype=float)
+        fc = s[f"log2fc_{k}"].to_numpy(dtype=float)
         est = s[f"estimable_{k}"].to_numpy(dtype=bool)
-        out[k] = set(s.index[est & np.isfinite(q) & (q < thr)])
+        out[k] = set(s.index[est & np.isfinite(q) & (q < thr)
+                             & (np.abs(fc) >= fcthr)])
     return out
 
 
@@ -2537,6 +2542,10 @@ def _cmp_inset(ax, fc, y, hit, cfg, cc, up, down, thr):
                  alpha=0.9, zorder=4, rasterized=True)
     ins.axhline(-np.log10(thr), color=cfg["figures"]["annotation_red"], lw=0.55,
                 ls=(0, (3, 2)), zorder=2)
+    for v in (-1.0, 1.0):
+        if x0 <= v <= x1:
+            ins.axvline(v, color=cfg["figures"]["annotation_red"], lw=0.55,
+                        ls=(0, (1.5, 2)), zorder=2)
     ins.set_xlim(x0, x1); ins.set_ylim(y0, y1)
     ins.tick_params(labelsize=5.4, length=1.8, width=0.5, pad=1.4)
     ins.xaxis.set_major_locator(MaxNLocator(nbins=3))
@@ -2552,13 +2561,14 @@ def _cmp_inset(ax, fc, y, hit, cfg, cc, up, down, thr):
 
 def _cmp_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr, inset=False):
     """One method's volcano: its own log2FC, its own q, nobody else's."""
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     up, down = pfx.contrast_conditions(cn)          # +log2FC = higher in `up`
     cc = cfg["figures"]["condition_colors"]
     est = s[f"estimable_{k}"].to_numpy(dtype=bool)
     fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[est]
     q = s[f"q_{k}"].to_numpy(dtype=float)[est]
     y = -np.log10(np.clip(q, 1e-300, None))
-    hit = q < thr
+    hit = (q < thr) & (np.abs(fc) >= fcthr)
 
     ax.plot(fc[~hit], y[~hit], ls="none", marker="o", ms=1.5, mfc="#C9C9C9",
             mec="none", alpha=0.55, zorder=3, rasterized=True)
@@ -2567,6 +2577,9 @@ def _cmp_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr, inset=False):
                 mec="none", alpha=0.85, zorder=4, rasterized=True)
     ax.axhline(-np.log10(thr), color=cfg["figures"]["annotation_red"], lw=0.6,
                ls=(0, (3, 2)), zorder=2)
+    for v in (-fcthr, fcthr):
+        ax.axvline(v, color=cfg["figures"]["annotation_red"], lw=0.6,
+                   ls=(0, (1.5, 2)), zorder=2)
     ax.set_xlim(*xlim)
     ax.set_ylim(-0.7, ymax)
     n_missing = int((~est).sum())
@@ -2684,8 +2697,9 @@ def method_comparison_figure(cfg, out, man, long, cn, pfx, width_mm=240):
     drawing artefact.
     """
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     s = cmp_slice(long, cn)
-    sets = cmp_sig_sets(s, thr)
+    sets = cmp_sig_sets(s, thr, fcthr)
     rows = cmp_intersections(sets)
 
     fig = plt.figure(figsize=(width_mm * MM, 150 * MM))
@@ -2738,8 +2752,9 @@ def method_comparison_figure(cfg, out, man, long, cn, pfx, width_mm=240):
         x += 0.013 + 0.0052 * len(txt)
     fig.add_artist(plt.Line2D([x + 0.006, x + 0.026], [0.962, 0.962], lw=0.8,
                               ls=(0, (3, 2)), color=cfg["figures"]["annotation_red"]))
-    fig.text(x + 0.032, 0.962, f"q < {thr:g}", fontsize=7, va="center",
-             color=cfg["figures"]["annotation_red"])
+    fig.text(x + 0.032, 0.962,
+             f"q < {thr:g}  and  |log$_2$FC| $\\geq$ {fcthr:g}", fontsize=7,
+             va="center", color=cfg["figures"]["annotation_red"])
 
     # ---- D: the overlap -------------------------------------------------- #
     sub = gs[1, 0:2].subgridspec(2, 1, height_ratios=[1.0, 0.44], hspace=0.08)
@@ -2818,7 +2833,8 @@ def cmp_caption(cn, pretty, s, sets, rows, thr, up, down):
         f"outlined on the parent axes and its own tick labels. Proteins a method could "
         f"not estimate are absent from that method's panel and counted beneath its "
         f"title; none is drawn at a borrowed coordinate or at zero. Points are "
-        f"coloured by the condition they are higher in once q < {thr:g}, grey "
+        f"coloured by the condition they are higher in once they clear q < {thr:g}"
+        f"{SUF} and grey "
         f"otherwise. (**D**) the seven **exclusive** combinations of significance, "
         f"largest first; the bars sum to the union, and a filled dot marks membership. "
         f"Because the cells are exclusive, a sensitivity count is not the sum of two "
@@ -3050,6 +3066,7 @@ def method_comparison_interactive(cfg, out, long, cn, pfx):
     import plotly.graph_objects as go
 
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     cc = cfg["figures"]["condition_colors"]
     up, down = pfx.contrast_conditions(cn)
     s = cmp_slice(long, cn)
@@ -3081,7 +3098,7 @@ def method_comparison_interactive(cfg, out, long, cn, pfx):
         q = s[f"q_{k}"].to_numpy(dtype=float)[est]
         y = -np.log10(np.clip(q, 1e-300, None))
         cd = cd_all[est]
-        hit = q < thr
+        hit = (q < thr) & (np.abs(fc) >= fcthr)
         groups = [("not significant", ~hit, "#C9C9C9", 4.0),
                   (f"higher in {down}", hit & (fc < 0), cc[down], 5.4),
                   (f"higher in {up}", hit & (fc > 0), cc[up], 5.4)]
@@ -3096,6 +3113,9 @@ def method_comparison_interactive(cfg, out, long, cn, pfx):
         fig.add_hline(y=-np.log10(thr), line=dict(
             color=cfg["figures"]["annotation_red"], width=1, dash="dash"),
             row=1, col=c)
+        for v in (-fcthr, fcthr):
+            fig.add_vline(x=v, line=dict(color=cfg["figures"]["annotation_red"],
+                                         width=1, dash="dot"), row=1, col=c)
         fig.update_xaxes(range=xlim, title_text="log2 fold change", row=1, col=c)
         fig.update_yaxes(range=ylim, row=1, col=c,
                          title_text="q-value [−log10]" if c == 1 else None)
@@ -3155,9 +3175,12 @@ def _cmp_full_sheet(s, sets, cfg, cn, pfx):
         out[f"{lab} log2FC"] = np.where(est, s[f"log2fc_{k}"], np.nan)
         out[f"{lab} p"] = np.where(est, s[f"p_{k}"], np.nan)
         out[f"{lab} q"] = np.where(est, q, np.nan)
+        fcv = s[f"log2fc_{k}"].to_numpy(dtype=float)
         out[f"{lab} significant"] = np.where(
             ~est, "not estimable",
-            np.where(np.isfinite(q) & (q < thr), "yes", "no"))
+            np.where(np.isfinite(q) & (q < thr)
+                     & (np.abs(fcv) >= float(cfg.get("log2fc_threshold", 1.0))),
+                     "yes", "no"))
     out["methods supporting significance"] = [
         sum(member.get(p, (False,) * len(CMP_METHODS))) for p in s.index]
     out["intersection"] = [cmp_pattern_label(member[p]) if p in member else "none"
@@ -3172,6 +3195,11 @@ def _cmp_full_sheet(s, sets, cfg, cn, pfx):
     return out.reset_index(drop=True)
 
 
+def SIGCOL(thr, fcthr):
+    """The significance column header, which states the rule it applies."""
+    return f"significant (q < {thr:g}, |log2FC| >= {fcthr:g})"
+
+
 def method_comparison_workbook(cfg, out, long, per_contrast, pfx):
     """One workbook: a summary, three full sheets, three hit sheets, robust set.
 
@@ -3181,6 +3209,7 @@ def method_comparison_workbook(cfg, out, long, per_contrast, pfx):
     seven near-identical worksheets.
     """
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     path = out / "method_comparison.xlsx"
     summary, robust, fulls, sigs = [], [], {}, {}
 
@@ -3203,7 +3232,7 @@ def method_comparison_workbook(cfg, out, long, per_contrast, pfx):
                 "contrast": pretty, "method": CMP_LABEL[k],
                 "proteins tested": int(s[f"estimable_{k}"].sum()),
                 "not estimable": int((~s[f"estimable_{k}"]).sum()),
-                f"significant (q < {thr:g})": len(sets[k]),
+                SIGCOL(thr, fcthr): len(sets[k]),
                 "sufficient coverage": counts["both >=3/5"],
                 "sparse coverage": counts["1-2/5 in one"],
                 "not detected in one condition": counts["0/5 in one"],
@@ -3211,9 +3240,9 @@ def method_comparison_workbook(cfg, out, long, per_contrast, pfx):
         for bits, ids in rows:
             summary.append({
                 "contrast": pretty, "method": "— overlap: " + cmp_pattern_label(bits),
-                f"significant (q < {thr:g})": len(ids)})
+                SIGCOL(thr, fcthr): len(ids)})
         summary.append({"contrast": pretty, "method": "— union of all three",
-                        f"significant (q < {thr:g})":
+                        SIGCOL(thr, fcthr):
                             len(set().union(*sets.values()))})
         # The seven overlap cells above are EXCLUSIVE, so a sensitivity count is
         # not a sum of two of them: a protein significant in Biozentrum and
@@ -3236,7 +3265,7 @@ def method_comparison_workbook(cfg, out, long, per_contrast, pfx):
                       for c in COV_CAT}
             summary.append({
                 "contrast": pretty, "method": lab,
-                f"significant (q < {thr:g})": len(ids),
+                SIGCOL(thr, fcthr): len(ids),
                 "sufficient coverage": counts["both >=3/5"],
                 "sparse coverage": counts["1-2/5 in one"],
                 "not detected in one condition": counts["0/5 in one"]})
@@ -3282,9 +3311,11 @@ def method_comparison_workbook(cfg, out, long, per_contrast, pfx):
             "Every statistic is the named method's own output, read from "
             "results/two_by_two/integrated_per_protein.csv.gz. Nothing is "
             "recomputed, re-corrected or filtered here.",
-            f"Significance is q < {thr:g} throughout, each method against its own "
-            "q-value. A protein a method could not estimate is marked 'not "
-            "estimable' and is never counted as not significant.",
+            f"Significance is q < {thr:g} AND |log2 fold change| >= {fcthr:g} "
+            "throughout, each method against its own estimates - the rule stated in "
+            "config.yaml and used by the S5/S6 grids. A protein a method could not "
+            "estimate is marked 'not estimable' and is never counted as not "
+            "significant.",
             "Coverage categories are mutually exclusive and are counted on "
             "observed raw intensities, never on imputed values. Sparse "
             "measurement describes the evidence, not the truth of a result.",
@@ -3818,17 +3849,21 @@ CONC_SHORT = {"all_impute": "Biozentrum", "all_proda": "proDA"}
 def conclusion_sets(long, cn, cfg, pfx):
     """The filtered slice and each method's hit set within it."""
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     s = cmp_slice(long, cn)
     s = s[s["passes_contrast_coverage"].to_numpy(dtype=bool)]
     sets = {}
     for k, _ in CONC:
         q = s[f"q_{k}"].to_numpy(dtype=float)
+        fc = s[f"log2fc_{k}"].to_numpy(dtype=float)
         est = s[f"estimable_{k}"].to_numpy(dtype=bool)
-        sets[k] = set(s.index[est & np.isfinite(q) & (q < thr)])
+        sets[k] = set(s.index[est & np.isfinite(q) & (q < thr)
+                              & (np.abs(fc) >= fcthr)])
     return s, sets
 
 
 def _conc_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr, shared):
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     up, down = pfx.contrast_conditions(cn)
     cc = cfg["figures"]["condition_colors"]
     est = s[f"estimable_{k}"].to_numpy(dtype=bool)
@@ -3836,7 +3871,7 @@ def _conc_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr, shared):
     fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[est]
     q = s[f"q_{k}"].to_numpy(dtype=float)[est]
     y = -np.log10(np.clip(q, 1e-300, None))
-    hit = q < thr
+    hit = (q < thr) & (np.abs(fc) >= fcthr)
     both = np.isin(ids, list(shared))
 
     ax.plot(fc[~hit], y[~hit], ls="none", marker="o", ms=1.5, mfc="#C9C9C9",
@@ -3860,6 +3895,9 @@ def _conc_volcano(ax, s, k, cfg, cn, pfx, xlim, ymax, thr, shared):
                 mec="none", zorder=7)
     ax.axhline(-np.log10(thr), color=cfg["figures"]["annotation_red"], lw=0.6,
                ls=(0, (3, 2)), zorder=2)
+    for v in (-fcthr, fcthr):
+        ax.axvline(v, color=cfg["figures"]["annotation_red"], lw=0.6,
+                   ls=(0, (1.5, 2)), zorder=2)
     ax.set_xlim(*xlim); ax.set_ylim(-0.7, ymax)
     ax.set_xlabel("log$_2$ fold change")
     minor_x(ax); minor_y(ax)
@@ -3871,6 +3909,7 @@ def conclusion_figure(cfg, out, man, long, cn, pfx):
     thr = float(cfg["qvalue_threshold"])
     comp, ref = pfx.contrast_conditions(cn)
     cc = cfg["figures"]["condition_colors"]
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     s, sets = conclusion_sets(long, cn, cfg, pfx)
     B, P = sets["all_impute"], sets["all_proda"]
     shared = B & P
@@ -3917,7 +3956,7 @@ def conclusion_figure(cfg, out, man, long, cn, pfx):
                     color=ink if v else "#8A8A8A")
     ax.set_yticks(yy); ax.set_yticklabels([r[0] for r in rows], fontsize=7.2)
     ax.set_xlim(0, max(vals) * 1.22 if max(vals) else 1)
-    ax.set_xlabel("Protein groups at q < 0.05")
+    ax.set_xlabel(f"Protein groups at q < {thr:g}, |log$_2$FC| $\\geq$ {fcthr:g}")
     ax.set_ylim(-0.6, len(rows) - 0.4)
     ax.tick_params(axis="y", length=0)
     ax.spines["left"].set_visible(False)
@@ -3960,7 +3999,8 @@ def conclusion_caption(cn, comp, ref, n_kept, B, P, shared, thr):
         f"{len(B)} significant. (**B**) proDA on the same proteins, which models a "
         f"missing value as an unknown below the detection limit rather than filling it "
         f"in, {len(P)} significant. Axes are shared. Points are coloured by the "
-        f"condition they are higher in once q < {thr:g} and ringed where both methods "
+        f"condition they are higher in once they clear q < {thr:g}{SUF} and ringed "
+        f"where both methods "
         f"call them significant, so the agreed set is findable in either panel. "
         f"(**C**) the three ways a protein can be called: by one method, by the other, "
         f"or by both. proDA finds {len(P - B)} protein groups that the delivered "
@@ -4084,6 +4124,7 @@ def conclusion_interactive(cfg, out, long, cn, pfx):
     import plotly.graph_objects as go
 
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     comp, ref = pfx.contrast_conditions(cn)
     cc = cfg["figures"]["condition_colors"]
     s, sets = conclusion_sets(long, cn, cfg, pfx)
@@ -4128,7 +4169,7 @@ def conclusion_interactive(cfg, out, long, cn, pfx):
         fc = sub[f"log2fc_{k}"].to_numpy(dtype=float)
         q = sub[f"q_{k}"].to_numpy(dtype=float)
         y = -np.log10(np.clip(q, 1e-300, None))
-        hit = q < thr
+        hit = (q < thr) & (np.abs(fc) >= fcthr)
         both = np.isin(ids, list(shared))
         oe = sub[f"estimable_{other}"].to_numpy(dtype=bool)
         cd = np.column_stack([
@@ -4179,6 +4220,9 @@ def conclusion_interactive(cfg, out, long, cn, pfx):
         fig.add_hline(y=-np.log10(thr), line=dict(
             color=cfg["figures"]["annotation_red"], width=1, dash="dash"),
             row=1, col=c)
+        for v in (-fcthr, fcthr):
+            fig.add_vline(x=v, line=dict(color=cfg["figures"]["annotation_red"],
+                                         width=1, dash="dot"), row=1, col=c)
         fig.update_xaxes(range=xlim, title_text="log2 fold change", row=1, col=c)
         fig.update_yaxes(range=ylim, row=1, col=c,
                          title_text="q-value [−log10]" if c == 1 else None)
@@ -4190,7 +4234,8 @@ def conclusion_interactive(cfg, out, long, cn, pfx):
         marker=dict(color=[cfg["figures"]["accent"], "#2B2B2B", "#C9C9C9"]),
         text=[str(v) for v in vals], textposition="outside",
         hovertemplate="%{y}: %{x} protein groups<extra></extra>"), row=1, col=3)
-    fig.update_xaxes(title_text="Protein groups at q < 0.05", row=1, col=3,
+    fig.update_xaxes(title_text=f"Protein groups at q < {thr:g}, "
+                                f"|log2FC| >= {fcthr:g}", row=1, col=3,
                      range=[0, max(vals) * 1.25 if max(vals) else 1])
 
     fig.update_layout(
@@ -4279,6 +4324,7 @@ def five_sets(long, cn, cfg):
     overlap, and is excluded rather than counted as not significant.
     """
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     s = long[long.contrast == cn].set_index("protein_id").sort_index()
     combined = (s["passes_contrast_coverage"].to_numpy(dtype=bool)
                 & ~s["biologically_excluded"].to_numpy(dtype=bool))
@@ -4288,7 +4334,9 @@ def five_sets(long, cn, cfg):
         if filt:
             m = m & combined
         uni[name] = set(s.index[m])
-        sig[name] = set(s.index[m & (s[f"q_{k}"].to_numpy(dtype=float) < thr)])
+        sig[name] = set(s.index[
+            m & (s[f"q_{k}"].to_numpy(dtype=float) < thr)
+            & (np.abs(s[f"log2fc_{k}"].to_numpy(dtype=float)) >= fcthr)])
     eligible = set.intersection(*uni.values())
     shared = set.intersection(*sig.values())
     return s, combined, uni, sig, eligible, shared
@@ -4308,6 +4356,7 @@ def five_direction_agrees(s, shared):
 def _five_panel(ax, s, name, k, filt, combined, cfg, cn, pfx, xlim, ymax, thr,
                 shared, fs):
     """One configuration's volcano, on its own tested universe."""
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     up, down = pfx.contrast_conditions(cn)
     cc = cfg["figures"]["condition_colors"]
     m = s[f"estimable_{k}"].to_numpy(dtype=bool)
@@ -4317,7 +4366,7 @@ def _five_panel(ax, s, name, k, filt, combined, cfg, cn, pfx, xlim, ymax, thr,
     fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[m]
     q = s[f"q_{k}"].to_numpy(dtype=float)[m]
     y = -np.log10(np.clip(q, 1e-300, None))
-    hit = q < thr
+    hit = (q < thr) & (np.abs(fc) >= fcthr)
     both = np.isin(ids, list(shared))
 
     ax.plot(fc[~hit], y[~hit], ls="none", marker="o", ms=2.0, mfc="#D0D0D0",
@@ -4339,6 +4388,9 @@ def _five_panel(ax, s, name, k, filt, combined, cfg, cn, pfx, xlim, ymax, thr,
                 zorder=7)
     ax.axhline(-np.log10(thr), color=cfg["figures"]["annotation_red"], lw=0.8,
                ls=(0, (3, 2)), zorder=2)
+    for v in (-fcthr, fcthr):
+        ax.axvline(v, color=cfg["figures"]["annotation_red"], lw=0.8,
+                   ls=(0, (1.5, 2)), zorder=2)
     ax.set_xlim(*xlim); ax.set_ylim(-0.7, ymax)
     ax.tick_params(labelsize=fs - 2.5)
     minor_x(ax); minor_y(ax)
@@ -4486,7 +4538,8 @@ def five_caption(cn, comp, ref, s, uni, sig, eligible, shared, agree, thr):
         f"proDA fit exists in this project**, so D and E are unfiltered, and the five "
         f"panels therefore do not share one tested universe - each panel states how "
         f"many groups it tested and how many it could not. Axes are shared. Points are "
-        f"coloured by the condition they are higher in once q < {thr:g} and grey "
+        f"coloured by the condition they are higher in once they clear q < {thr:g}"
+        f"{SUF} and grey "
         f"otherwise. Protein groups significant in **all five** are haloed in every "
         f"panel: a dark outer ring and a white inner ring around the direction colour, "
         f"because no single ring colour contrasts with charcoal, blue and orange "
@@ -4509,6 +4562,7 @@ def five_overlap_interactive(cfg, out, long, cn, pfx, title=None):
     import plotly.graph_objects as go
 
     thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg.get("log2fc_threshold", 1.0))
     comp, ref = pfx.contrast_conditions(cn)
     cc = cfg["figures"]["condition_colors"]
     s, combined, uni, sig, eligible, shared = five_sets(long, cn, cfg)
@@ -4518,7 +4572,7 @@ def five_overlap_interactive(cfg, out, long, cn, pfx, title=None):
     for name, k, filt, label, note in FIVE:
         m = s[f"estimable_{k}"].to_numpy(dtype=bool) & (combined if filt else True)
         mats.append(m)
-        n_sig = int((m & (s[f"q_{k}"].to_numpy(dtype=float) < thr)).sum())
+        n_sig = len(sig[name])
         titles.append(f"{label} — {note}<br><span style='font-size:11px;"
                       f"color:#5A5A5A'>{n_sig} significant of {int(m.sum())} "
                       f"tested</span>")
@@ -4540,7 +4594,7 @@ def five_overlap_interactive(cfg, out, long, cn, pfx, title=None):
         fc = s[f"log2fc_{k}"].to_numpy(dtype=float)[m]
         q = s[f"q_{k}"].to_numpy(dtype=float)[m]
         y = -np.log10(np.clip(q, 1e-300, None))
-        hit = q < thr
+        hit = (q < thr) & (np.abs(fc) >= fcthr)
         both = np.isin(ids, list(shared))
         sub = s[m]
         cd = np.column_stack([
@@ -4584,6 +4638,9 @@ def five_overlap_interactive(cfg, out, long, cn, pfx, title=None):
         fig.add_hline(y=-np.log10(thr), line=dict(
             color=cfg["figures"]["annotation_red"], width=1, dash="dash"),
             row=r, col=c)
+        for v in (-fcthr, fcthr):
+            fig.add_vline(x=v, line=dict(color=cfg["figures"]["annotation_red"],
+                                         width=1, dash="dot"), row=r, col=c)
         fig.update_xaxes(range=[lo - pad, hi + pad], row=r, col=c,
                          title_text="log2 fold change" if (r == 2 or i == 2) else None)
         fig.update_yaxes(range=[-0.7, ymax], row=r, col=c,

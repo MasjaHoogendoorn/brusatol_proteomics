@@ -18,8 +18,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pfx
 import pfxfig as F
 
-# the counts the delivered analysis and the 2x2 were signed off with
-EXPECTED = {
+# The q-only counts the delivered analysis and the 2x2 were signed off with.
+# These figures now call a protein significant at q < 0.05 AND |log2FC| >= 1,
+# the project contract in config.yaml, so the drawn counts are the
+# `significant_q_and_fc` column of stage 7 rather than these. Both are checked:
+# the q-only numbers must still be reproducible from the source, and the drawn
+# numbers must equal stage 7's own both-criteria column.
+EXPECTED_Q_ONLY = {
     "A_vs_WT": {"all_impute": 1103, "cc_impute": 572, "all_proda": 18},
     "B_vs_WT": {"all_impute": 282, "cc_impute": 292, "all_proda": 2},
     "A_vs_B": {"all_impute": 641, "cc_impute": 385, "all_proda": 8},
@@ -118,11 +123,47 @@ def test_non_estimable_proteins_are_never_drawn_or_counted(cfg, long):
                 f"{cn}/{k}: placeholder convention changed; re-check the guards"
 
 
-def test_significant_counts_reproduce_the_signed_off_numbers(cfg, sets):
-    for cn, want in EXPECTED.items():
+def test_q_only_counts_still_reproduce_the_signed_off_numbers(cfg, long):
+    """The underlying statistics have not moved, whatever the figure draws."""
+    thr = float(cfg["qvalue_threshold"])
+    for cn, want in EXPECTED_Q_ONLY.items():
+        s = F.cmp_slice(long, cn)
         for k, n in want.items():
-            assert len(sets[cn][k]) == n, \
-                f"{cn}/{k}: {len(sets[cn][k])} significant, expected {n}"
+            est = s[f"estimable_{k}"].to_numpy(bool)
+            q = s[f"q_{k}"].to_numpy(float)
+            assert int((est & (q < thr)).sum()) == n, f"{cn}/{k}"
+
+
+def test_drawn_counts_are_stage_sevens_both_criteria_column(cfg, sets):
+    """Significance here is q < 0.05 AND |log2FC| >= 1.
+
+    Checked against stage 7's own `significant_q_and_fc`, so the figure cannot
+    drift from the table it is drawn from.
+    """
+    p = cfg["output_dir"] / "two_by_two" / "significance_counts.csv"
+    if not p.exists():
+        pytest.skip("2x2 counts not built")
+    c = pd.read_csv(p).set_index(["contrast", "analysis"])
+    for cn in cfg["contrasts"]:
+        for k in F.CMP_METHODS:
+            want = int(c.loc[(cn, k), "significant_q_and_fc"])
+            assert len(sets[cn][k]) == want, \
+                f"{cn}/{k}: {len(sets[cn][k])} drawn, stage 7 says {want}"
+
+
+def test_the_fold_change_threshold_is_actually_applied(cfg, long):
+    """Every hit clears both criteria, and dropping one would change the set."""
+    thr = float(cfg["qvalue_threshold"])
+    fcthr = float(cfg["log2fc_threshold"])
+    for cn in cfg["contrasts"]:
+        s = F.cmp_slice(long, cn)
+        sets = F.cmp_sig_sets(s, thr, fcthr)
+        for k in F.CMP_METHODS:
+            for pid in sets[k]:
+                assert float(s.loc[pid, f"q_{k}"]) < thr
+                assert abs(float(s.loc[pid, f"log2fc_{k}"])) >= fcthr
+        assert sets["all_impute"] < F.cmp_sig_sets(s, thr, 0.0)["all_impute"], \
+            f"{cn}: the fold-change threshold removes nothing; is it applied?"
 
 
 # --------------------------------------------------------------------------- #
@@ -188,8 +229,10 @@ def test_interactive_matches_the_static_figure_point_for_point(cfg, long):
             q = s[f"q_{k}"].to_numpy(float)[est]
             fc = s[f"log2fc_{k}"].to_numpy(float)[est]
             assert sum(len(t.x) for t in tr) == int(est.sum()), f"{cn}/{k}: population"
+            fcthr = float(cfg["log2fc_threshold"])
             drawn_sig = sum(len(t.x) for t in tr if not t.name.startswith("not"))
-            assert drawn_sig == int((q < thr).sum()), f"{cn}/{k}: significant count"
+            want = int(((q < thr) & (np.abs(fc) >= fcthr)).sum())
+            assert drawn_sig == want, f"{cn}/{k}: {drawn_sig} drawn, {want} expected"
             for t in tr:                       # colour encodes the direction
                 if t.name.startswith("not"):
                     continue
@@ -242,7 +285,7 @@ def test_the_sensitivity_rows_are_stated_not_summed(cfg, sets):
     if not xl.exists():
         pytest.skip("workbook not built")
     thr = float(cfg["qvalue_threshold"])
-    col = f"significant (q < {thr:g})"
+    col = F.SIGCOL(thr, float(cfg["log2fc_threshold"]))
     summary = pd.read_excel(xl, sheet_name="Summary")
     for cn in cfg["contrasts"]:
         pretty = cn.replace("_vs_", " vs ")
@@ -298,7 +341,7 @@ def test_workbook_agrees_with_the_figures(cfg, sets):
     if not xl.exists():
         pytest.skip("workbook not built")
     thr = float(cfg["qvalue_threshold"])
-    col = f"significant (q < {thr:g})"
+    col = F.SIGCOL(thr, float(cfg["log2fc_threshold"]))
     summary = pd.read_excel(xl, sheet_name="Summary")
     for cn in cfg["contrasts"]:
         pretty = cn.replace("_vs_", " vs ")

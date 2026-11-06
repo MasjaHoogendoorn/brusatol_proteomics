@@ -159,8 +159,8 @@ all five. Tables: `results/presentation/overlap_summary.csv` and
 is the summary figure: three panels, A the delivered ProteoFlux result on the
 contrast-specific >=3/5 coverage-filtered set, B proDA on exactly the same proteins,
 C the overlap of the two hit lists. The filter is descriptive — it changes only which
-proteins are drawn — so A reproduces stage 4b's `significant_original_q` exactly, and
-each method keeps its own fold change and q-value. Points significant under both are
+proteins are drawn — so panel A reproduces S5's `Contrast-specific >=3/5` panel exactly,
+and each method keeps its own fold change and q-value. Points significant under both are
 ringed in A and B. The HTML adds hover and lists the agreed proteins beneath the panels;
 `results/conclusion/agreed_<contrast>.csv` and `agreement_summary.csv` are the same
 content as tables.
@@ -216,6 +216,12 @@ Each supports a claim made in the main set rather than making one of its own.
 Each headline is re-derived from the analysis tables by `tests/test_figures.py`
 and the test fails if it stops being true. The full 3x4 volcano grids behind F3
 are supplementary (`S5`, `S6`), one per statistical model.
+
+**Significance.** Stages 5 (S5/S6), 8, 10 and 11 all call a protein group significant
+at **q < 0.05 and |log2 fold change| >= 1**, the rule `config.yaml` states and the dotted
+guides mark. Stage 5's F1-F3 and stage 7's T1-T3 report the **q-only** counts alongside,
+because the published ProteoFlux hit list is q-only and the two have to stay comparable;
+every table carries both columns.
 
 Colour means one thing throughout: **hue is condition** (WT `#2B2B2B`, A `#0072B2`,
 B `#E69F00`). Observation coverage shares one accent hue split by fill. Continuous maps
