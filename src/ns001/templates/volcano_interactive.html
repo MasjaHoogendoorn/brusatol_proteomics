@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NS001 · differential abundance (interactive)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { margin: 0; background: #fff; color: #000; font-family: Arial, Helvetica, "Liberation Sans", sans-serif; font-size: 13px; line-height: 1.45; }
+main { max-width: 1180px; margin: 0 auto; padding: 18px 24px 40px; }
+h1 { font-size: 17px; font-weight: 700; margin: 0 0 4px; }
+p { margin: 0 0 8px; max-width: 1080px; color: #333; }
+.controls { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; margin: 10px 0 2px; }
+.controls label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.controls input[type=search] { font: inherit; padding: 3px 6px; width: 260px; border: 1px solid #B5B5B5; border-radius: 2px; }
+#hits { color: __NOTE__; }
+#volcano { width: 100%; height: 472px; }
+.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; font-size: 12px; margin-top: 2px; }
+.legend span { display: inline-flex; gap: 5px; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+<h1>NS001 · Differential abundance, primary analysis (Figure 4a–c, interactive)</h1>
+<p>Three-condition proDA without imputation, on median-normalised data (common reference: the __NREF__ proteins
+measured in all 15 runs). q: Benjamini–Hochberg-adjusted p within each comparison, over all __NPROT__ proteins.
+Dashed lines: q = __Q__ and |log<sub>2</sub>FC| = __FC__. Coloured: significant, in the colour of the condition with
+the higher abundance. The two filters only show or hide proteins; fold changes and q-values do not change.
+Hover over a point for details; drag to zoom, double-click to reset.</p>
+<div class="controls">
+  <label><input type="checkbox" id="cov" checked> Measured in ≥__MINRUNS__ of 5 runs of both conditions</label>
+  <label><input type="checkbox" id="excl" checked> Hide biological exclusions</label>
+  <label>Find <input type="search" id="find" placeholder="PlasmoDB ID, UniProt ID or description" autocomplete="off"></label>
+  <span id="hits"></span>
+</div>
+<div id="volcano"></div>
+<div class="legend" id="legend"></div>
+</main>
+<script>/*__PLOTLY__*/</script>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const T = D.thresholds, COL = D.colours, LOGQ = -Math.log10(T.q);
+const st = { cov: true, excl: true, find: "" };
+
+// a protein is shown unless a filter hides it; the statistics are never changed
+function shown(c, i, s = st) { return (!s.cov || c.wq[i]) && (!s.excl || !c.excl[i]); }
+function kind(c, i) {            // 0 not significant, 1 significant and passes both criteria,
+  if (!c.sig[i]) return 0;       // 2 significant, too few measurements, 3 significant biological exclusion
+  return c.excl[i] ? 3 : c.wq[i] ? 1 : 2;
+}
+function counts(c, s = st) {
+  let n = 0, sig = 0;
+  for (let i = 0; i < c.id.length; i++) if (shown(c, i, s)) { n++; if (c.sig[i]) sig++; }
+  return { shown: n, significant: sig };
+}
+const fmt = n => n.toLocaleString("en-US");
+const minus = s => String(s).replace(/-/g, "−");
+function hover(c, i) {
+  return `<b>${c.gene[i]}</b>  ${c.id[i]}<br>${c.desc[i]}<br>log<sub>2</sub>FC ${minus(c.fc[i].toFixed(2))}, ` +
+         `q = ${c.q[i] < 0.001 ? minus(c.q[i].toExponential(1)) : c.q[i].toPrecision(2)}` +
+         `<br>Runs measured (WT / A / B): ${c.runs[i]}` + (c.excl[i] ? `<br>Biological exclusion: ${c.excl[i]}` : "");
+}
+function matches(c, i, term) {
+  return term.length >= 2 && (c.gene[i].toLowerCase().includes(term) || c.id[i].toLowerCase().includes(term) ||
+                              c.desc[i].toLowerCase().includes(term));
+}
+
+let lastTraces = [];
+function draw() {
+  const traces = [], layout = { annotations: [], shapes: [] }, term = st.find.trim().toLowerCase();
+  let nhits = 0;
+  D.comparisons.forEach((c, j) => {
+    const ax = j ? String(j + 1) : "", xa = "x" + ax, ya = "y" + ax;
+    const g = [0, 1, 2, 3].map(() => ({ x: [], y: [], t: [], c: [] })), hit = { x: [], y: [], t: [] };
+    for (let i = 0; i < c.id.length; i++) {
+      if (!shown(c, i)) continue;
+      const k = kind(c, i), y = -Math.log10(c.q[i]);
+      g[k].x.push(c.fc[i]); g[k].y.push(y); g[k].t.push(hover(c, i)); g[k].c.push(c.fc[i] > 0 ? COL[c.first] : COL[c.second]);
+      if (matches(c, i, term)) { hit.x.push(c.fc[i]); hit.y.push(y); hit.t.push(c.gene[i]); }
+    }
+    nhits = Math.max(nhits, hit.x.length);
+    const base = { xaxis: xa, yaxis: ya, type: "scatter", mode: "markers", showlegend: false,
+                   hovertemplate: "%{text}<extra></extra>" };
+    traces.push(Object.assign({}, base, { x: g[0].x, y: g[0].y, text: g[0].t, marker: { size: 4, color: COL.grey } }));
+    traces.push(Object.assign({}, base, { x: g[2].x, y: g[2].y, text: g[2].t,
+      marker: { size: 7, color: "#fff", symbol: "circle", line: { width: 1.4, color: g[2].c } } }));
+    traces.push(Object.assign({}, base, { x: g[3].x, y: g[3].y, text: g[3].t,
+      marker: { size: 6.5, color: "#fff", symbol: "diamond", line: { width: 1.4, color: g[3].c } } }));
+    traces.push(Object.assign({}, base, { x: g[1].x, y: g[1].y, text: g[1].t,
+      marker: { size: 8, color: g[1].c, line: { width: 0.6, color: "#fff" } } }));
+    traces.push({ xaxis: xa, yaxis: ya, type: "scatter", mode: hit.x.length <= 5 ? "markers+text" : "markers",
+      x: hit.x, y: hit.y, text: hit.t, textposition: "top center", textfont: { size: 11 }, hoverinfo: "skip",
+      showlegend: false, marker: { size: 15, color: "rgba(0,0,0,0)", line: { width: 1.5, color: "#000" } } });
+    layout["xaxis" + ax] = { range: D.range.x, anchor: ya, showgrid: false, zeroline: false,
+      showline: true, linecolor: "#000", linewidth: 1, ticks: "outside", ticklen: 4, dtick: 2,
+      title: { text: `log<sub>2</sub> fold change, ${c.first} / ${c.second}`, font: { size: 13 } } };
+    layout["yaxis" + ax] = { range: D.range.y, anchor: xa, showgrid: false, zeroline: false, showline: true,
+      linecolor: "#000", linewidth: 1, ticks: "outside", ticklen: 4, dtick: 1, showticklabels: j === 0,
+      title: j === 0 ? { text: "−log<sub>10</sub> q (BH-adjusted p)", font: { size: 13 } } : undefined };
+    const n = counts(c);
+    layout.annotations.push({ xref: "x" + ax + " domain", yref: "paper", x: 0, y: 1.0, yanchor: "bottom", xanchor: "left",
+      showarrow: false, align: "left", text: `<b>${c.label}</b>`, font: { size: 14 } });
+    layout.annotations.push({ xref: "x" + ax + " domain", yref: "paper", x: 1, y: 1.0, yanchor: "bottom", xanchor: "right",
+      showarrow: false, text: `${fmt(n.shown)} proteins, ${n.significant} significant`, font: { size: 12 } });
+    const line = { color: COL.ref, width: 0.8, dash: "4px,3px" };
+    layout.shapes.push({ type: "line", xref: xa, yref: ya, x0: D.range.x[0], x1: D.range.x[1], y0: LOGQ, y1: LOGQ, line, layer: "below" });
+    for (const v of [-T.fc, T.fc])
+      layout.shapes.push({ type: "line", xref: xa, yref: ya, x0: v, x1: v, y0: 0, y1: D.range.y[1], line, layer: "below" });
+  });
+  Object.assign(layout, { margin: { l: 62, r: 12, t: 70, b: 52 }, paper_bgcolor: "#fff", plot_bgcolor: "#fff",
+    font: { family: "Arial, Helvetica, 'Liberation Sans', sans-serif", size: 12, color: "#000" },
+    hovermode: "closest", hoverlabel: { bgcolor: "#fff", bordercolor: "#8C8C8C", font: { size: 12, color: "#000" }, align: "left" },
+    dragmode: "zoom", uirevision: "keep",
+    grid: { rows: 1, columns: 3, pattern: "independent", xgap: 0.1 } });   // equal panel widths
+  lastTraces = traces;
+  Plotly.react("volcano", traces, layout, { displaylogo: false, responsive: true,
+    modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d", "toggleSpikelines"] });
+  document.getElementById("hits").textContent = term.length < 2 ? "" :
+    nhits ? `${nhits} matching protein${nhits > 1 ? "s" : ""} (circled)` : "no match among the shown proteins";
+  drawLegend();
+}
+function drawLegend() {
+  const dot = (fill, stroke, shape = "c", r = 4) => `<svg width="14" height="14">` + (shape === "d"
+    ? `<path d="M7 1.5L12.5 7L7 12.5L1.5 7Z" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>`
+    : `<circle cx="7" cy="7" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>`) + `</svg>`;
+  let h = ["WT", "A", "B"].map(k => `<span>${dot(COL[k], COL[k])}Higher in ${k}</span>`).join("");
+  if (!st.cov) h += `<span>${dot("#fff", "#595959")}Measured in &lt;${T.min_runs} of 5 runs of a condition</span>`;
+  if (!st.excl) h += `<span>${dot("#fff", "#595959", "d")}Biological exclusion</span>`;
+  h += `<span>${dot(COL.grey, COL.grey, "c", 2.5)}Not significant</span>`;
+  document.getElementById("legend").innerHTML = h;
+}
+for (const k of ["cov", "excl"]) document.getElementById(k).addEventListener("change", e => { st[k] = e.target.checked; draw(); });
+document.getElementById("find").addEventListener("input", e => { st.find = e.target.value; draw(); });
+window.NS001 = { state: st, data: D, shown, counts, traces: () => lastTraces,
+                 set: o => { Object.assign(st, o); draw(); } };   // used by scripts/check_html.js
+draw();
+</script>
+</body>
+</html>

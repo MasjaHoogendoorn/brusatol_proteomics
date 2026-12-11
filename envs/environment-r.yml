@@ -1,0 +1,9 @@
+# R environment for the proDA fits (src/ns001/R/proda.R, run by scripts/fit_models.py).
+#   mamba env create -f envs/environment-r.yml
+# scripts/fit_models.py uses ~/miniforge3/envs/proteoflux-r/bin/Rscript, or the Rscript
+# named by the environment variable NS001_RSCRIPT.
+name: proteoflux-r
+channels: [conda-forge, bioconda]
+dependencies:
+  - r-base
+  - bioconductor-proda

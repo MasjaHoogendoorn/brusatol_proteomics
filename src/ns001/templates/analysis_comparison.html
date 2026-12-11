@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NS001 · how each analytical choice changes the result</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --wt: __WT__; --a: __A__; --b: __B__; --acs: __ACS__;
+        --grey: #4D4D4D; --line: #DADADA; --soft: #F5F5F5; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Arial, Helvetica, "Liberation Sans", sans-serif; font-size: 13px;
+       line-height: 1.45; color: #000; background: #fff; }
+main { max-width: 1340px; margin: 0 auto; padding: 0 22px 60px; }
+h1 { font-size: 17px; font-weight: 700; margin: 20px 0 4px; }
+h2 { font-size: 15px; font-weight: 700; margin: 34px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+h3 { font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+p.lede, p.sub { color: var(--grey); margin: 0 0 10px; max-width: 1000px; }
+.controls { position: sticky; top: 0; z-index: 20; background: #fff;
+            border-bottom: 1px solid var(--line); padding: 9px 0; display: flex; flex-wrap: wrap;
+            gap: 8px 22px; align-items: center; }
+.controls label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+.controls select, .controls input[type=search] { font: inherit; padding: 4px 6px; border: 1px solid #B5B5B5; border-radius: 3px; }
+.controls input[type=search] { width: 300px; }
+.controls .grow { flex: 1; }
+button { font: inherit; cursor: pointer; }
+.btn { border: 1px solid #B5B5B5; background: #fff; border-radius: 3px; padding: 3px 9px; }
+.btn:hover { background: var(--soft); }
+.hint { color: var(--grey); font-size: 12px; }
+.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin: 0 0 6px; font-size: 12px; align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+#volcano { width: 100%; height: 1260px; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 3px; }
+table.data { border-collapse: collapse; font-size: 12px; width: 100%; }
+table.data th, table.data td { padding: 3px 7px; border-bottom: 1px solid #EEE; white-space: nowrap; }
+table.data th { position: sticky; top: 0; background: #FAFAFA; font-weight: 600; text-align: left; cursor: pointer; user-select: none; }
+table.data th.num, table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.data th.grp { text-align: center; cursor: default; border-bottom: none; color: var(--grey); font-weight: 400; }
+table.data tbody tr { cursor: pointer; }
+table.data tbody tr:hover { background: #F4F7FA; }
+table.data tbody tr.sel { background: #FFF6D6; }
+td.desc { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+td.pid { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+td.pi { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+td.sigup, td.sigdn { font-weight: 600; }
+.pi { color: #7A3E00; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 8px 0; }
+.tools input[type=search] { font: inherit; padding: 4px 6px; width: 320px; border: 1px solid #B5B5B5; border-radius: 3px; }
+.pager { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.acsgrid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.acs { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; }
+.acs .t { font-size: 14px; } .acs .t b { font-size: 15px; }
+.acs .m { color: var(--grey); font-size: 12px; margin-bottom: 6px; }
+table.mx { border-collapse: separate; border-spacing: 3px; width: 100%; font-size: 12px; table-layout: fixed; }
+table.mx th { font-weight: 400; color: var(--grey); padding: 0 4px; text-align: left; font-size: 11.5px; line-height: 1.25; }
+table.mx th b { color: #000; }
+table.mx th.row { width: 70px; color: #000; }
+table.mx th.sum { width: 190px; }
+table.mx td { padding: 4px 6px; cursor: pointer; line-height: 1.3; font-variant-numeric: tabular-nums;
+              background: #F4F4F4; border-radius: 2px; vertical-align: top; }
+table.mx td .fc { font-weight: 600; } table.mx td .sm { color: var(--grey); font-size: 11px; }
+table.mx td.no .fc { font-weight: 400; }
+table.mx td.cur { box-shadow: inset 0 0 0 1.5px #000; }
+table.mx td.sumc .sm { color: var(--grey); }
+table.mx td.sumc { background: none; cursor: default; font-size: 11.5px; color: #222; }
+details.more summary { cursor: pointer; margin: 12px 0 6px; color: #222; }
+#card { position: fixed; right: 16px; bottom: 16px; width: 470px; max-height: 70vh; overflow: auto; z-index: 30;
+        background: #fff; border: 1px solid #9A9A9A; border-radius: 5px; box-shadow: 0 3px 14px rgba(0,0,0,0.18);
+        padding: 10px 12px; display: none; font-size: 12px; }
+#card .x { float: right; border: none; background: none; font-size: 16px; line-height: 1; }
+#card table { border-collapse: collapse; width: 100%; margin-top: 6px; }
+#card th { font-weight: 400; color: var(--grey); text-align: right; padding: 1px 5px; }
+#card th:first-child, #card td:first-child { text-align: left; }
+#card td { padding: 2px 5px; text-align: right; font-variant-numeric: tabular-nums; border-top: 1px solid #EEE; }
+#card tr.sigrow td { font-weight: 600; }
+footer { margin-top: 40px; font-size: 11.5px; color: var(--grey); border-top: 1px solid var(--line); padding-top: 8px; }
+.sw { display: inline-block; }
+</style>
+</head>
+<body>
+<main>
+<h1>NS001 · how each analytical choice changes the result</h1>
+<p class="lede">Six analyses of the same 15 runs and __NPROT__ protein groups. Rows change the statistical
+method and design, columns change the median normalisation. Each analysis keeps its own fold changes and
+q-values. <b>D</b> is the primary analysis (median normalisation on the common reference, three-condition proDA)
+and <b>F</b> its pairwise sensitivity analysis; <b>A</b> is the Biozentrum's analysis. The aim is to see what each
+choice does, not to rank the analyses; the choices are explained in <i>Analytical_choices.docx</i>, in the same folder.</p>
+<p class="sub">Significant: q &lt; __Q__ and |log<sub>2</sub>FC| ≥ __FC__ (dashed lines), coloured by the condition with the
+higher abundance. q: Benjamini–Hochberg within each comparison over all __NPROT__ proteins, in each analysis separately.
+Normalisation: one shift per run, computed once over all 15 runs (common reference: the __NCOMPLETE__ proteins measured in
+all runs); pairwise fits use the same normalised values. The filters only show or hide proteins: no model is refitted
+and no q-value is recalculated. By default they apply the reporting criteria of the primary analysis.</p>
+
+<div class="controls" id="controls">
+  <label>Comparison <select id="contrast"></select></label>
+  <label><input type="checkbox" id="cov" checked> Measured in ≥__MINRUNS__ of 5 runs of both conditions</label>
+  <label><input type="checkbox" id="pi" checked> Hide biological exclusions</label>
+  <label><input type="checkbox" id="acs"> <span>Ring acyl-CoA synthetases (<span id="nacs"></span>)</span></label>
+  <span class="grow"></span>
+  <input type="search" id="search" list="plist" placeholder="Find a protein: gene, UniProt ID or description" autocomplete="off">
+  <datalist id="plist"></datalist>
+</div>
+
+<div id="volcano"></div>
+<div class="legend" id="legend"></div>
+
+<h2>Acyl-CoA synthetases</h2>
+<p class="sub">Each table shows one protein. Columns A–F are the six analyses, as in the plots; rows are the
+three comparisons. A <b>coloured</b> cell means significant, in the colour of the condition with more of
+the protein. A <b>grey</b> cell means not significant, and says why: the q-value is too high, the change
+is too small, or both. SE is the uncertainty of the fold change: the larger it is, the higher the q-value.</p>
+<div class="acsgrid" id="acs-tracked"></div>
+<details class="more"><summary>The other <span id="nacs-other"></span> acyl-CoA synthetases</summary>
+<div class="acsgrid" id="acs-other"></div></details>
+
+<h2>All proteins</h2>
+<p class="sub">The current comparison. Click a column heading to sort, a row to select the protein.</p>
+<div class="tools">
+  <input type="search" id="tsearch" placeholder="Search gene, UniProt ID, description or exclusion">
+  <label><input type="checkbox" id="tfilt" checked> Apply the display filters above</label>
+  <label><input type="checkbox" id="tsig"> Only proteins significant in at least one analysis</label>
+  <span class="hint" id="tcount"></span>
+</div>
+<div class="tablewrap" id="tablewrap"></div>
+<div class="pager" id="pager"></div>
+
+<footer id="footer"></footer>
+</main>
+<div id="card"></div>
+
+<script>/*__PLOTLY__*/</script>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const P = D.proteins, N = P.id.length, T = D.thresholds, COL = D.colours;
+const KEYS = D.analyses.map(a => a.key);
+const AN = Object.fromEntries(D.analyses.map(a => [a.key, a]));
+const CT = Object.fromEntries(D.contrasts.map(c => [c.key, c]));
+const LOG_Q = -Math.log10(T.q);
+const ACS = []; for (let i = 0; i < N; i++) if (P.acs[i]) ACS.push(i);
+const st = { c: D.contrasts[0].key, cov: true, pi: true, acs: false, sel: null,
+             sort: { col: "qD", dir: 1 }, page: 0, tq: "", tsig: false, tfilt: true };
+const SIG = s => s === 1 || s === 2;
+const REASON = { 0: "not estimable", 3: "q ≥ " + T.q, 4: "|log₂FC| < " + T.fc, 5: "q and |log₂FC|" };
+const SHORT_REASON = { 0: "not estimable", 3: "q too high", 4: "change too small", 5: "q too high, change too small" };
+
+// ------------------------------------------------------------------ helpers
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const minus = s => s.replace(/-/g, "−");
+function fFC(v) { return v == null ? "–" : minus((v > 0 ? "+" : "") + v.toFixed(2)); }
+function fQ(v) {
+  if (v == null) return "–";
+  if (v === 0) return "0";
+  return v < 0.001 ? minus(v.toExponential(1)).replace("e", "e") : v.toPrecision(3).replace(/^1\.00$/, "1");
+}
+function fSE(v) { return v == null ? "–" : v.toFixed(3); }
+const fmtN = n => n.toLocaleString("en-US");
+function cond() { return CT[st.c]; }
+function minRuns(i, c = cond()) { return Math.min(P.n[c.first][i], P.n[c.second][i]); }
+function covOK(i, c = cond()) { return minRuns(i, c) >= T.min_runs; }
+function shown(i, c = cond()) { return (!st.cov || covOK(i, c)) && (!st.pi || !P.pi[i]); }
+function S(k, c = st.c) { return D.stats[c][k]; }
+function dirColour(s, c = cond()) { return s === 1 ? COL[c.first] : COL[c.second]; }
+function tint(hex, f) {
+  const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  const m = x => Math.round(x + (255 - x) * f);
+  return `rgb(${m(r)},${m(g)},${m(b)})`;
+}
+function webgl() {
+  try { const c = document.createElement("canvas"); return !!(c.getContext("webgl") || c.getContext("experimental-webgl")); }
+  catch (e) { return false; }
+}
+const TRACE = webgl() ? "scattergl" : "scatter";
+
+// ------------------------------------------------------------------ hover text (one per protein and comparison)
+const hoverCache = {};
+function hovers(cn) {
+  if (hoverCache[cn]) return hoverCache[cn];
+  const out = new Array(N);
+  for (let i = 0; i < N; i++) {
+    let h = `<b>${esc(P.gene[i])}</b>  ${esc(P.id[i])}<br>${esc(P.desc[i] || "(no description)")}` +
+            `<br>Runs measured (WT / A / B): ${P.n.WT[i]} / ${P.n.A[i]} / ${P.n.B[i]}`;
+    if (P.pi[i]) h += `<br>Biological exclusion: ${esc(P.pi[i])}`;
+    for (const k of KEYS) {
+      const s = S(k, cn);
+      h += `<br>${SIG(s.s[i]) ? "<b>" : ""}${k} ${AN[k].short}: log<sub>2</sub>FC ${fFC(s.fc[i])}, q ${fQ(s.q[i])}` +
+           (SIG(s.s[i]) ? " (significant)</b>" : "");
+    }
+    out[i] = h;
+  }
+  return (hoverCache[cn] = out);
+}
+
+// ------------------------------------------------------------------ volcano grid
+const GEOM = { xd: [[0, 0.475], [0.525, 1]], yd: [[0.705, 0.962], [0.367, 0.624], [0.032, 0.289]] };
+const ROWS = ["Three-condition<br>limma with<br>imputation", "Three-condition<br>proDA", "Pairwise<br>proDA"];
+const COLS = ["Median normalisation (all proteins)", "Median normalisation (common reference)"];
+let lastCounts = null;
+
+function ranges(cn) {
+  let xm = 0, ym = 0;
+  for (const k of KEYS) {
+    const s = S(k, cn);
+    for (let i = 0; i < N; i++) {
+      if (s.s[i] === 0) continue;
+      xm = Math.max(xm, Math.abs(s.fc[i]));
+      if (s.q[i] > 0) ym = Math.max(ym, -Math.log10(s.q[i]));
+    }
+  }
+  return { x: [-xm * 1.04, xm * 1.04], y: [-0.03 * ym, ym * 1.05] };
+}
+const rangeCache = {};
+function panelCounts(cn = st.c) {
+  const c = CT[cn], out = {};
+  for (const k of KEYS) {
+    const s = S(k, cn); let shownN = 0, ne = 0, up = 0, dn = 0;
+    for (let i = 0; i < N; i++) {
+      if (!shown(i, c)) continue;
+      if (s.s[i] === 0) { ne++; continue; }
+      shownN++; if (s.s[i] === 1) up++; else if (s.s[i] === 2) dn++;
+    }
+    out[k] = { shown: shownN, not_estimable: ne, significant: up + dn, up: up, down: dn };
+  }
+  return out;
+}
+
+function drawVolcano() {
+  const c = cond(), cn = st.c, H = hovers(cn);
+  const R = rangeCache[cn] || (rangeCache[cn] = ranges(cn));
+  const counts = panelCounts(cn); lastCounts = counts;
+  const traces = [], shapes = [], ann = [], layout = {};
+  KEYS.forEach((k, j) => {
+    const row = Math.floor(j / 2), col = j % 2, ax = j === 0 ? "" : String(j + 1);
+    const xa = "x" + ax, ya = "y" + ax, s = S(k, cn);
+    layout["xaxis" + ax] = { domain: GEOM.xd[col], range: R.x, anchor: ya, zeroline: false, showline: true, showgrid: false,
+      ticks: "outside", ticklen: 4, linecolor: "#000", linewidth: 1, tickfont: { size: 11 },
+      title: row === 2 ? { text: `log<sub>2</sub> fold change, ${c.first} / ${c.second}`, font: { size: 12.5 }, standoff: 6 } : undefined };
+    layout["yaxis" + ax] = { domain: GEOM.yd[row], range: R.y, anchor: xa, zeroline: false, showline: true, showgrid: false,
+      ticks: "outside", ticklen: 4, linecolor: "#000", linewidth: 1, tickfont: { size: 11 },
+      title: col === 0 ? { text: "−log<sub>10</sub> q (BH-adjusted p)", font: { size: 12.5 }, standoff: 4 } : undefined };
+    const bg = { x: [], y: [], i: [] }, fl = { x: [], y: [], i: [], c: [], m: [] }, op = { x: [], y: [], i: [], c: [], m: [] };
+    for (let i = 0; i < N; i++) {
+      if (!shown(i, c) || s.s[i] === 0) continue;
+      const x = s.fc[i], y = s.q[i] > 0 ? -Math.log10(s.q[i]) : R.y[1];
+      if (SIG(s.s[i])) {
+        const t = covOK(i, c) ? fl : op;
+        t.x.push(x); t.y.push(y); t.i.push(i); t.c.push(dirColour(s.s[i], c));
+        t.m.push((P.pi[i] ? "diamond" : "circle") + (t === op ? "-open" : ""));
+      } else { bg.x.push(x); bg.y.push(y); bg.i.push(i); }
+    }
+    const hv = arr => arr.map(i => H[i]);
+    const common = { xaxis: xa, yaxis: ya, mode: "markers", showlegend: false,
+                     hovertemplate: "%{hovertext}<extra>" + k + "</extra>" };
+    traces.push(Object.assign({ type: TRACE, x: bg.x, y: bg.y, customdata: bg.i, hovertext: hv(bg.i),
+      marker: { size: 4, color: COL.grey, line: { width: 0 } } }, common));
+    traces.push(Object.assign({ type: TRACE, x: op.x, y: op.y, customdata: op.i, hovertext: hv(op.i),
+      marker: { size: 7, color: op.c, symbol: op.m, line: { width: 1.5, color: op.c } } }, common));
+    traces.push(Object.assign({ type: TRACE, x: fl.x, y: fl.y, customdata: fl.i, hovertext: hv(fl.i),
+      marker: { size: 7, color: fl.c, symbol: fl.m, line: { width: 0.5, color: "#FFFFFF" } } }, common));
+    if (st.acs) {
+      const a = ACS.filter(i => shown(i, c) && s.s[i] !== 0);
+      traces.push({ type: "scatter", xaxis: xa, yaxis: ya, mode: "markers", showlegend: false, hoverinfo: "skip",
+        x: a.map(i => s.fc[i]), y: a.map(i => s.q[i] > 0 ? -Math.log10(s.q[i]) : R.y[1]),
+        marker: { size: 14, symbol: "circle-open", color: COL.acs, line: { width: 2, color: COL.acs } } });
+    }
+    if (st.sel != null && s.s[st.sel] !== 0 && shown(st.sel, c)) {
+      const i = st.sel;
+      traces.push({ type: "scatter", xaxis: xa, yaxis: ya, mode: "markers+text", showlegend: false, hoverinfo: "skip",
+        x: [s.fc[i]], y: [s.q[i] > 0 ? -Math.log10(s.q[i]) : R.y[1]], text: [P.gene[i]], textposition: "top center",
+        textfont: { size: 11.5, color: "#000" },
+        marker: { size: 18, symbol: "circle-open", color: "#000", line: { width: 2.2, color: "#000" } } });
+    }
+    const line = { color: COL.reference, width: 0.8, dash: "4px,3px" };
+    shapes.push({ type: "line", xref: xa, yref: ya, x0: R.x[0], x1: R.x[1], y0: LOG_Q, y1: LOG_Q, line: line, layer: "below" });
+    for (const v of [-T.fc, T.fc])
+      shapes.push({ type: "line", xref: xa, yref: ya, x0: v, x1: v, y0: layout["yaxis" + ax].range[0], y1: layout["yaxis" + ax].range[1], line: line, layer: "below" });
+    const n = counts[k];
+    const note = AN[k].note ? ` <span style="color:${COL.note}">· ${AN[k].note}</span>` : "";
+    const sel = (st.sel != null && !shown(st.sel, c)) ? ` <span style="color:${COL.note}">· selected protein hidden by a filter</span>` :
+                (st.sel != null && s.s[st.sel] === 0) ? ` <span style="color:${COL.note}">· selected protein not estimable</span>` : "";
+    ann.push({ xref: "paper", yref: "paper", x: GEOM.xd[col][0], xshift: -2, y: GEOM.yd[row][1], xanchor: "left", yanchor: "bottom",
+      yshift: 4, showarrow: false, align: "left", font: { size: 11.5 },
+      text: `<span style="font-size:13.5px"><b>${k}</b></span>${note}${sel}<br>` +
+            `${fmtN(n.shown)} shown${n.not_estimable ? ` · ${n.not_estimable} not estimable` : ""} · <b>${n.significant}</b> significant: ` +
+            `<span style="color:${COL[c.first]}"><b>${n.up}</b> higher in ${c.first}</span> · ` +
+            `<span style="color:${COL[c.second]}"><b>${n.down}</b> higher in ${c.second}</span>` });
+  });
+  COLS.forEach((t, col) => ann.push({ xref: "paper", yref: "paper", x: (GEOM.xd[col][0] + GEOM.xd[col][1]) / 2, y: 1,
+    yanchor: "bottom", yshift: 44, showarrow: false, font: { size: 14 }, text: `<b>${t}</b>` }));
+  ROWS.forEach((t, row) => ann.push({ xref: "paper", yref: "paper", x: 0, xshift: -64, xanchor: "right",
+    y: (GEOM.yd[row][0] + GEOM.yd[row][1]) / 2, yanchor: "middle", showarrow: false, align: "right",
+    font: { size: 13.5 }, text: `<b>${t}</b>` }));
+  Object.assign(layout, { shapes: shapes, annotations: ann, margin: { l: 182, r: 12, t: 78, b: 52 },
+    paper_bgcolor: "#fff", plot_bgcolor: "#fff", font: { family: "Arial, Helvetica, 'Liberation Sans', sans-serif", size: 12, color: "#000" },
+    hovermode: "closest", hoverlabel: { bgcolor: "#fff", bordercolor: "#777",
+      font: { family: "Arial, Helvetica, 'Liberation Sans', sans-serif", size: 12, color: "#000" }, align: "left" },
+    dragmode: "zoom", uirevision: st.c });
+  Plotly.react("volcano", traces, layout, { displaylogo: false, responsive: true,
+    modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"],
+    toImageButtonOptions: { format: "svg", filename: "NS001_analysis_comparison_" + st.c } });
+}
+
+function drawLegend() {
+  const c = cond();
+  const dot = (fill, stroke, shape = "c", r = 4.5) => {
+    const s = shape === "d"
+      ? `<path d="M7 ${7 - r - 1}L${7 + r + 1} 7L7 ${7 + r + 1}L${7 - r - 1} 7Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`
+      : `<circle cx="7" cy="7" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`;
+    return `<svg width="14" height="14" class="sw">${s}</svg>`;
+  };
+  document.getElementById("legend").innerHTML =
+    `<span>${dot(COL[c.first], COL[c.first])} Higher in ${c.first}</span>` +
+    `<span>${dot(COL[c.second], COL[c.second])} Higher in ${c.second}</span>` +
+    (st.cov ? "" : `<span>${dot("#fff", "#595959")} Measured in &lt;${T.min_runs} of 5 runs of a condition</span>`) +
+    (st.pi ? "" : `<span>${dot("#9A9A9A", "#9A9A9A", "d")} Biological exclusion</span>`) +
+    `<span>${dot(COL.grey, COL.grey, "c", 2.5)} Not significant</span>` +
+    (st.acs ? `<span>${dot("#fff", COL.acs, "c", 5.5)} Acyl-CoA synthetase</span>` : "") +
+    (st.sel != null ? `<span>${dot("#fff", "#000", "c", 5.5)} Selected protein</span>` : "");
+}
+
+// ------------------------------------------------------------------ acyl-CoA synthetases
+function acsCard(i) {
+  let h = `<div class="acs"><div class="t"><b>${esc(P.gene[i])}</b> &nbsp;${esc(P.id[i])}</div>` +
+          `<div class="m">${esc(P.desc[i])} · runs measured: WT ${P.n.WT[i]}/5, A ${P.n.A[i]}/5, B ${P.n.B[i]}/5${P.pi[i] ? " · biological exclusion" : ""}</div>` +
+          `<table class="mx"><tr><th class="row"></th>` +
+          KEYS.map(k => `<th title="${AN[k].method}, ${AN[k].norm}"><b>${k}</b> ${AN[k].short}</th>`).join("") + `<th class="sum"></th></tr>`;
+  for (const c of D.contrasts) {
+    h += `<tr><th class="row">${c.label}</th>`;
+    for (const k of KEYS) {
+      const s = D.stats[c.key][k], code = s.s[i];
+      const bg = SIG(code) ? ` style="background:${tint(dirColour(code, c), 0.72)}"` : "";
+      const cur = (st.sel === i && st.c === c.key) ? " cur" : "";
+      h += `<td class="${SIG(code) ? "yes" : "no"}${cur}"${bg} data-i="${i}" data-c="${c.key}" title="${c.label}, ${AN[k].method}, ${AN[k].norm}">` +
+           (code === 0 ? `<span class="sm">not estimable</span>` :
+           `<span class="fc">${fFC(s.fc[i])}</span> &nbsp;q ${fQ(s.q[i])}<br><span class="sm">SE ${fSE(s.se[i])}${SIG(code) ? "" : "<br>" + SHORT_REASON[code]}</span>`) + `</td>`;
+    }
+    const sig = KEYS.filter(k => SIG(D.stats[c.key][k].s[i]));
+    const not = KEYS.filter(k => !sig.includes(k));
+    h += `<td class="sumc">${sig.length === 6 ? "significant in all six" : sig.length === 0 ? "significant in none" :
+          `significant in ${sig.length} of 6<br><span class="sm">not in ${not.join(", ")}</span>`}</td></tr>`;
+  }
+  return h + `</table></div>`;
+}
+function drawACS() {
+  const tracked = D.tracked, other = ACS.filter(i => !tracked.includes(i));
+  document.getElementById("acs-tracked").innerHTML = tracked.map(acsCard).join("");
+  document.getElementById("acs-other").innerHTML = other.map(acsCard).join("");
+  document.getElementById("nacs-other").textContent = other.length;
+  document.querySelectorAll(".acs td[data-i]").forEach(td => td.addEventListener("click", () => {
+    st.c = td.dataset.c; document.getElementById("contrast").value = st.c; select(+td.dataset.i, true);
+  }));
+}
+
+// ------------------------------------------------------------------ all-protein table
+const TCOLS = [
+  { k: "gene", lab: "Gene", v: i => P.gene[i] },
+  { k: "id", lab: "Protein", v: i => P.id[i] },
+  { k: "desc", lab: "Description", v: i => P.desc[i] },
+  { k: "nWT", lab: "WT", num: 1, v: i => P.n.WT[i] }, { k: "nA", lab: "A", num: 1, v: i => P.n.A[i] }, { k: "nB", lab: "B", num: 1, v: i => P.n.B[i] },
+  { k: "pi", lab: "Biological exclusion", v: i => P.pi[i] },
+  ...KEYS.flatMap(k => [{ k: "fc" + k, lab: k + " log₂FC", num: 1, a: k, v: i => S(k).fc[i] },
+                        { k: "q" + k, lab: k + " q", num: 1, a: k, v: i => S(k).q[i] }]),
+  { k: "sigin", lab: "Significant in", v: i => KEYS.filter(k => SIG(S(k).s[i])).join(" ") },
+];
+function tableRows() {
+  const q = st.tq.trim().toLowerCase(), rows = [];
+  for (let i = 0; i < N; i++) {
+    if (st.tfilt && !shown(i)) continue;
+    if (st.tsig && !KEYS.some(k => SIG(S(k).s[i]))) continue;
+    if (q && !(P.id[i].toLowerCase().includes(q) || P.genes[i].toLowerCase().includes(q) ||
+               P.desc[i].toLowerCase().includes(q) || P.pi[i].toLowerCase().includes(q))) continue;
+    rows.push(i);
+  }
+  if (st.sort.col) {
+    const col = TCOLS.find(c => c.k === st.sort.col), d = st.sort.dir;
+    rows.sort((a, b) => {
+      const va = col.v(a), vb = col.v(b);
+      if (va == null || va === "") return 1; if (vb == null || vb === "") return -1;
+      return (col.num ? va - vb : String(va).localeCompare(String(vb))) * d;
+    });
+  }
+  return rows;
+}
+const PAGE = 50;
+function drawTable() {
+  const rows = tableRows(), c = cond(), pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  st.page = Math.min(st.page, pages - 1);
+  const arrow = k => st.sort.col === k ? (st.sort.dir > 0 ? " ▲" : " ▼") : "";
+  let h = `<table class="data"><thead><tr><th class="grp" colspan="3"></th><th class="grp" colspan="3">runs measured (of 5)</th><th class="grp"></th>` +
+          KEYS.map(k => `<th class="grp" colspan="2" title="${AN[k].method}, ${AN[k].norm}">${k} · ${AN[k].short}</th>`).join("") + `<th class="grp"></th></tr><tr>` +
+          TCOLS.map(col => `<th data-k="${col.k}" class="${col.num ? "num" : ""}">${col.a ? col.lab.split(" ")[1] : col.lab}${arrow(col.k)}</th>`).join("") + `</tr></thead><tbody>`;
+  for (const i of rows.slice(st.page * PAGE, st.page * PAGE + PAGE)) {
+    h += `<tr data-i="${i}" class="${i === st.sel ? "sel" : ""}">` + TCOLS.map(col => {
+      const v = col.v(i);
+      if (col.k === "desc") return `<td class="desc" title="${esc(v)}">${esc(v)}</td>`;
+      if (col.k === "pi") return `<td class="pi" title="${esc(v)}">${esc(v)}</td>`;
+      if (col.k === "id") return `<td class="pid" title="${esc(v)}">${esc(v)}</td>`;
+      if (col.a) {
+        const s = S(col.a).s[i], cls = SIG(s) ? (s === 1 ? "sigup" : "sigdn") : "";
+        const style = SIG(s) ? ` style="color:${dirColour(s)}"` : "";
+        return `<td class="num ${cls}"${style}>${col.k.startsWith("fc") ? fFC(v) : fQ(v)}</td>`;
+      }
+      return `<td class="${col.num ? "num" : ""}">${esc(v ?? "")}</td>`;
+    }).join("") + `</tr>`;
+  }
+  h += `</tbody></table>`;
+  document.getElementById("tablewrap").innerHTML = h;
+  document.getElementById("tcount").textContent = `${fmtN(rows.length)} of ${fmtN(N)} protein groups · ${c.label}`;
+  document.getElementById("pager").innerHTML = `<button class="btn" id="prev" ${st.page ? "" : "disabled"}>‹ previous</button>` +
+    `<span class="hint">page ${st.page + 1} of ${pages}</span><button class="btn" id="next" ${st.page < pages - 1 ? "" : "disabled"}>next ›</button>`;
+  document.getElementById("prev").onclick = () => { st.page--; drawTable(); };
+  document.getElementById("next").onclick = () => { st.page++; drawTable(); };
+  document.querySelectorAll("#tablewrap th[data-k]").forEach(th => th.addEventListener("click", () => {
+    st.sort = st.sort.col === th.dataset.k ? { col: th.dataset.k, dir: -st.sort.dir } : { col: th.dataset.k, dir: th.dataset.k.startsWith("q") ? 1 : -1 };
+    if (["gene", "id", "desc", "pi", "sigin"].includes(st.sort.col) && st.sort.col !== th.dataset.k) st.sort.dir = 1;
+    drawTable();
+  }));
+  document.querySelectorAll("#tablewrap tbody tr").forEach(r => r.addEventListener("click", () => select(+r.dataset.i)));
+}
+// ------------------------------------------------------------------ selected protein
+function drawCard() {
+  const el = document.getElementById("card"), i = st.sel;
+  if (i == null) { el.style.display = "none"; return; }
+  const c = cond();
+  let h = `<button class="x" id="cardx" title="Clear selection">×</button><b style="font-size:14px">${esc(P.gene[i])}</b> &nbsp;${esc(P.id[i])}` +
+          `<div>${esc(P.desc[i])}</div><div class="hint">runs measured: WT ${P.n.WT[i]}/5 · A ${P.n.A[i]}/5 · B ${P.n.B[i]}/5` +
+          `${P.pi[i] ? ` · <span class="pi">biological exclusion: ${esc(P.pi[i])}</span>` : ""}` +
+          `${!shown(i) ? " · <b>hidden by the current filters</b>" : ""}</div>` +
+          `<table><tr><th>${c.label}</th><th>log₂FC</th><th>SE</th><th>q</th><th>status</th></tr>`;
+  for (const k of KEYS) {
+    const s = S(k), code = s.s[i];
+    h += `<tr class="${SIG(code) ? "sigrow" : ""}"><td>${k} ${AN[k].short}</td><td${SIG(code) ? ` style="color:${dirColour(code)}"` : ""}>${fFC(s.fc[i])}</td>` +
+         `<td>${fSE(s.se[i])}</td><td>${fQ(s.q[i])}</td><td>${SIG(code) ? "significant" : REASON[code]}</td></tr>`;
+  }
+  el.innerHTML = h + `</table>`;
+  el.style.display = "block";
+  document.getElementById("cardx").onclick = () => select(null);
+}
+function select(i, keepScroll) {
+  st.sel = i;
+  if (i != null) document.getElementById("search").value = `${P.gene[i]} — ${P.id[i]}`;
+  else document.getElementById("search").value = "";
+  render();
+}
+
+// ------------------------------------------------------------------ state, URL and wiring
+function writeHash() {
+  const h = new URLSearchParams({ c: st.c, cov: +st.cov, pi: +st.pi, acs: +st.acs });
+  if (st.sel != null) h.set("sel", P.id[st.sel]);
+  history.replaceState(null, "", "#" + h.toString());
+}
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("c") && CT[h.get("c")]) st.c = h.get("c");
+  st.cov = h.get("cov") !== "0"; st.pi = h.get("pi") !== "0"; st.acs = h.get("acs") === "1";
+  const s = h.get("sel"); st.sel = s && P.id.includes(s) ? P.id.indexOf(s) : null;
+}
+function syncControls() {
+  document.getElementById("contrast").value = st.c;
+  document.getElementById("cov").checked = st.cov;
+  document.getElementById("pi").checked = st.pi;
+  document.getElementById("acs").checked = st.acs;
+}
+function render() {
+  drawLegend(); drawVolcano(); drawACS(); drawTable(); drawCard(); writeHash();
+}
+function findProtein(text) {
+  const t = text.trim().toLowerCase();
+  if (!t) return null;
+  const m = text.match(/—\s*(.+)$/);
+  if (m && P.id.includes(m[1].trim())) return P.id.indexOf(m[1].trim());
+  let i = P.id.findIndex(x => x.toLowerCase() === t); if (i >= 0) return i;
+  i = P.genes.findIndex(g => g.toLowerCase().split(";").includes(t)); if (i >= 0) return i;
+  i = P.id.findIndex(x => x.toLowerCase().split(";").includes(t)); if (i >= 0) return i;
+  i = P.genes.findIndex((g, j) => g.toLowerCase().includes(t) || P.id[j].toLowerCase().includes(t)); if (i >= 0) return i;
+  i = P.desc.findIndex(d => d.toLowerCase().includes(t)); return i >= 0 ? i : null;
+}
+
+function init() {
+  const sel = document.getElementById("contrast");
+  sel.innerHTML = D.contrasts.map(c => `<option value="${c.key}">${c.label}</option>`).join("");
+  document.getElementById("nacs").textContent = ACS.length;
+  document.getElementById("plist").innerHTML = P.id.map((id, i) =>
+    `<option value="${esc(P.gene[i])} — ${esc(id)}">${esc(P.desc[i])}</option>`).join("");
+  sel.onchange = () => { st.c = sel.value; st.page = 0; render(); };
+  for (const k of ["cov", "pi", "acs"]) document.getElementById(k).onchange = e => { st[k] = e.target.checked; st.page = 0; render(); };
+  const search = document.getElementById("search");
+  search.addEventListener("change", () => { const i = findProtein(search.value); if (i != null) select(i); });
+  search.addEventListener("keydown", e => { if (e.key === "Enter") { const i = findProtein(search.value); if (i != null) select(i); } });
+  document.getElementById("tsearch").addEventListener("input", e => { st.tq = e.target.value; st.page = 0; drawTable(); });
+  document.getElementById("tsig").onchange = e => { st.tsig = e.target.checked; st.page = 0; drawTable(); };
+  document.getElementById("tfilt").onchange = e => { st.tfilt = e.target.checked; st.page = 0; drawTable(); };
+  document.getElementById("footer").innerHTML = D.footer;
+  readHash(); syncControls();
+  if (st.sel != null) search.value = `${P.gene[st.sel]} — ${P.id[st.sel]}`;
+  render();
+  document.getElementById("volcano").on("plotly_click", ev => {
+    const p = ev.points && ev.points[0];
+    if (p && p.customdata != null) select(p.customdata);
+  });
+}
+// Used by scripts/check_html.js; not needed to use the page.
+window.NS001 = { state: st, panelCounts,
+  set: o => { Object.assign(st, o); syncControls(); render(); }, select: id => select(P.id.indexOf(id)),
+  renderer: TRACE, data: D };
+init();
+</script>
+</body>
+</html>

@@ -1,29 +1,9 @@
-# NS001 brusatol proteomics: what is NOT versioned.
-# The repository is public. It holds code, configuration and documentation only;
-# no measurement data and no per-protein result tables.
-
-# Primary data: the ProteoFlux exports and the PI's exclusion worksheet.
-# Kept on disk only (checksums are recorded by the analysis).
+# NS001 brusatol proteomics: what is not versioned.
+# The measured data and everything derived from them stay on disk only.
+input/
+output/
 *.h5ad
 *.xlsx
-*.xls
-input/
-
-# Generated outputs: reproducible from the code and the primary data.
-results/
-output/
-
-# Snapshots of earlier work, kept locally (see the dated backup outside the repo).
-archive/
-
-# Per-protein and per-run tables produced by the audit scripts. They contain
-# measured values derived from the primary data, so they stay local.
-audit/**/*.csv
-audit/**/*.csv.gz
-audit/**/*.tsv
-audit/**/*.tsv.gz
-audit/**/*.json
-audit/**/*.log
 
 # Python, R, Jupyter, editors
 __pycache__/
@@ -35,7 +15,3 @@ __pycache__/
 .Rproj.user/
 .vscode/
 .DS_Store
-
-# HPC job logs (analysis/submit_hpc.sbatch writes <job>-<id>.out/.err)
-*.out
-*.err

@@ -1,0 +1,19 @@
+# Python environment: notebook, figures, tables and the methodological evaluation.
+#   mamba env create -f envs/environment.yml
+name: proteoflux-qc
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - anndata
+  - h5py
+  - openpyxl
+  - pandas
+  - numpy
+  - scipy
+  - matplotlib
+  - plotly          # analysis_comparison.html
+  - pandoc          # Analytical_choices.docx
+  - jupyterlab      # the notebook
+  - ipykernel
+  - nbformat
+  - nbclient        # scripts/run_notebook.py
