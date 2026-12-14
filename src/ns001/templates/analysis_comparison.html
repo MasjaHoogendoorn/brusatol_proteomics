@@ -79,16 +79,14 @@ footer { margin-top: 40px; font-size: 11.5px; color: var(--grey); border-top: 1p
 <body>
 <main>
 <h1>NS001 · how each analytical choice changes the result</h1>
-<p class="lede">Six analyses of the same 15 runs and __NPROT__ protein groups. Rows change the statistical
-method and design, columns change the median normalisation. Each analysis keeps its own fold changes and
-q-values. <b>D</b> is the primary analysis (median normalisation on the common reference, three-condition proDA)
-and <b>F</b> its pairwise sensitivity analysis; <b>A</b> is the Biozentrum's analysis. The aim is to see what each
-choice does, not to rank the analyses; the choices are explained in <i>Analytical_choices.docx</i>, in the same folder.</p>
-<p class="sub">Significant: q &lt; __Q__ and |log<sub>2</sub>FC| ≥ __FC__ (dashed lines), coloured by the condition with the
-higher abundance. q: Benjamini–Hochberg within each comparison over all __NPROT__ proteins, in each analysis separately.
-Normalisation: one shift per run, computed once over all 15 runs (common reference: the __NCOMPLETE__ proteins measured in
-all runs); pairwise fits use the same normalised values. The filters only show or hide proteins: no model is refitted
-and no q-value is recalculated. By default they apply the reporting criteria of the primary analysis.</p>
+<p class="lede">Six analyses of the same 15 runs and __NPROT__ proteins. <b>D</b> is the primary analysis,
+<b>F</b> the sensitivity analysis and <b>A</b> the Biozentrum's original analysis. The page shows how each choice changes
+individual results; it does not rank the analyses.</p>
+<p class="sub">Columns differ only in normalisation (common reference: the __NCOMPLETE__ proteins quantified in all runs).
+The two proDA rows differ only in design. The limma and proDA rows differ in both statistical model and treatment of
+missing values. Coloured points are significant (q &lt; __Q__, |log<sub>2</sub>FC| ≥ __FC__). The boxes apply the
+reporting criteria (≥__MINRUNS__ of 5 runs in both conditions; no biological exclusion), so coloured points in D are
+findings. They only show or hide proteins; nothing is refitted.</p>
 
 <div class="controls" id="controls">
   <label>Comparison <select id="contrast"></select></label>
@@ -104,16 +102,16 @@ and no q-value is recalculated. By default they apply the reporting criteria of 
 <div class="legend" id="legend"></div>
 
 <h2>Acyl-CoA synthetases</h2>
-<p class="sub">Each table shows one protein. Columns A–F are the six analyses, as in the plots; rows are the
-three comparisons. A <b>coloured</b> cell means significant, in the colour of the condition with more of
-the protein. A <b>grey</b> cell means not significant, and says why: the q-value is too high, the change
-is too small, or both. SE is the uncertainty of the fold change: the larger it is, the higher the q-value.</p>
+<p class="sub">One table per protein: columns A–F are the analyses, rows the comparisons. Coloured, significant (in the
+colour of the more abundant condition); grey, not significant, with the reason. SE is the standard error of the fold
+change. Agreement between analyses is not independent validation, because all six use the same measurements.</p>
 <div class="acsgrid" id="acs-tracked"></div>
 <details class="more"><summary>The other <span id="nacs-other"></span> acyl-CoA synthetases</summary>
 <div class="acsgrid" id="acs-other"></div></details>
 
 <h2>All proteins</h2>
-<p class="sub">The current comparison. Click a column heading to sort, a row to select the protein.</p>
+<p class="sub">The current comparison: runs quantified (of 5) per condition, and log<sub>2</sub>FC and q in each analysis.
+Click a heading to sort, a row to select the protein.</p>
 <div class="tools">
   <input type="search" id="tsearch" placeholder="Search gene, UniProt ID, description or exclusion">
   <label><input type="checkbox" id="tfilt" checked> Apply the display filters above</label>

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Re-run the Biozentrum's statistical analysis (limma with imputation) under both median
-normalisations. Used only in the methodological evaluation.
+normalisations. Used only in the analysis comparison.
 
 The steps are those of ProteoFlux 1.10.4, the software the Biozentrum used, and call
 ProteoFlux's own code: log2, median normalisation, `lc_conmed` imputation with the settings

@@ -19,7 +19,6 @@ STATISTICS = OUTPUT / "statistics"          # normalised data and model fits (sc
 FIGURES = OUTPUT / "figures"
 TABLES = OUTPUT / "tables"
 SUPPLEMENTARY = OUTPUT / "supplementary"
-EVALUATION = OUTPUT / "methodological_evaluation"
 
 R_SCRIPT = Path(__file__).resolve().parent / "R" / "proda.R"
 RSCRIPT = os.environ.get("NS001_RSCRIPT",
@@ -34,7 +33,7 @@ LABEL = {c: c.replace("_vs_", " vs ") for c in CONTRASTS}
 # The primary analysis: median normalisation on a common reference (the proteins measured in
 # all 15 runs), then one proDA model of WT, A and B together, without imputation.
 NORMALISATION = "common_reference"
-NORMALISATIONS = ("all_proteins", "common_reference")   # all_proteins: Figure 3 and the methodological evaluation
+NORMALISATIONS = ("all_proteins", "common_reference")   # all_proteins: Figure 3 and the analysis comparison
 
 # ----------------------------------------------------------------------------- reporting criteria
 Q_CUTOFF = 0.05      # Benjamini-Hochberg-adjusted p-value, within each comparison

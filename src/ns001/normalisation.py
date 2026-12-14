@@ -5,7 +5,7 @@ the Biozentrum used.
 * common reference (primary analysis): each run is shifted so that the median of the proteins
   measured in all 15 runs (2,117 here) is the same in every run; the shift is applied to
   every protein in the run.
-* all proteins (the Biozentrum's setting; methodological evaluation): each run is shifted so
+* all proteins (the Biozentrum's setting; analysis comparison): each run is shifted so
   that the median of all proteins measured in that run is the same in every run.
 """
 from __future__ import annotations
