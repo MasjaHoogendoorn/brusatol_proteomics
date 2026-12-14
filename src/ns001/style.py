@@ -101,7 +101,14 @@ def save(fig, name, directory, formats=EXPORT_FORMATS):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     for ext in formats:
+        # EPS has no transparency: a rasterised layer of points would become an opaque box that
+        # hides the lines beneath it, so EPS files are written fully as vectors.
+        layers = fig.findobj(lambda a: a.get_rasterized()) if ext == "eps" else []
+        for a in layers:
+            a.set_rasterized(False)
         fig.savefig(directory / f"{name}.{ext}")
+        for a in layers:
+            a.set_rasterized(True)
     return [directory / f"{name}.{ext}" for ext in formats]
 
 
