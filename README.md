@@ -1,12 +1,7 @@
 # NS001 brusatol proteomics
 
-Label-free proteomics of *Plasmodium falciparum* parasites of three conditions, WT, A and B
-[define WT, A and B], analysed by Masja Hoogendoorn at Swiss TPH. The analysis starts from the
+Label-free proteomics of *Plasmodium falciparum* parasites of three conditions, WT, A and B, analysed by Masja Hoogendoorn at Swiss TPH. The analysis starts from the
 protein quantities produced by the Biozentrum Proteomics Core Facility (ProteoFlux 1.10.4).
-
-A significant difference shows that a protein's abundance differs between conditions, not why.
-Whether the five runs of a condition are independent cultures or repeated measurements of one
-preparation is not recorded.
 
 ## The experiment
 
