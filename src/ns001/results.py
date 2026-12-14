@@ -148,22 +148,22 @@ def significant_table(d, rules: pd.DataFrame) -> pd.DataFrame:
 
 
 def acs_table(d, protein_ids) -> pd.DataFrame:
-    """The acyl-CoA synthetases: runs measured, peptides in each run (in run order) and all
-    three comparisons (* significant)."""
-    rows = []
+    """The acyl-CoA synthetases, one column per protein: runs measured, peptides in each run (in
+    run order) and all three comparisons (* significant)."""
+    cols = {}
     for pid in protein_ids:
         r = d.results[d.results.protein_id == pid].set_index("comparison")
         pep = d.peptides_per_run.loc[pid]
-        row = {"Protein": _gene(r.gene_names.iloc[0]),
-               "Runs measured (WT / A / B)": " / ".join(str(int(r[f"runs_{c}"].iloc[0])) for c in C.CONDITIONS),
+        col = {"Runs measured (WT / A / B)": " / ".join(str(int(r[f"runs_{c}"].iloc[0])) for c in C.CONDITIONS),
                **{f"Peptides per run, {c}": ", ".join(f"{x:g}" for x in pep[d.runs(c)]) for c in C.CONDITIONS}}
         for cn in C.CONTRASTS:
             x = r.loc[C.LABEL[cn]]
-            row[f"{C.LABEL[cn]}: log₂FC (q)"] = f"{_fc(x.log2fc)} ({_q(x.qvalue)}){' *' if x.significant else ''}"
-        rows.append(row)
-    return pd.DataFrame(rows)
+            col[f"{C.LABEL[cn]}: log₂FC (q)"] = f"{_fc(x.log2fc)} ({_q(x.qvalue)}){' *' if x.significant else ''}"
+        cols[_gene(r.gene_names.iloc[0])] = col
+    table = pd.DataFrame(cols)
+    return table
 
 
-def html(table: pd.DataFrame) -> str:
-    """A table as plain HTML for the notebook, without the index."""
-    return table.to_html(index=False, border=0, classes="ns001", escape=True)
+def html(table: pd.DataFrame, index: bool = False) -> str:
+    """A table as plain HTML for the notebook (row labels only with index=True)."""
+    return table.to_html(index=index, border=0, classes="ns001", escape=True)

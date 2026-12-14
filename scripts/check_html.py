@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from ns001 import comparison as K, config as C, data  # noqa: E402
 
 VOLCANO = C.FIGURES / "volcano_interactive.html"
-COMPARISON = C.EVALUATION / "analysis_comparison.html"
+COMPARISON = C.SUPPLEMENTARY / "analysis_comparison.html"
 
 
 def run(page: Path, views: list[dict]) -> list[dict]:

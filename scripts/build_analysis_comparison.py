@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Write output/methodological_evaluation/analysis_comparison.html: six analyses side by side
+"""Write output/supplementary/analysis_comparison.html: six analyses side by side
 (3 × 2 volcano plots), the acyl-CoA synthetases in all six, and a table of every protein.
 
 Reads only input/ and output/statistics/ (see src/ns001/comparison.py for the sources of the six
@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from ns001 import comparison as K, config as C  # noqa: E402
 
 TEMPLATE = ROOT / "src" / "ns001" / "templates" / "analysis_comparison.html"
-OUT = C.EVALUATION / "analysis_comparison.html"
+OUT = C.SUPPLEMENTARY / "analysis_comparison.html"
 PLOTLY_JS = Path(plotly.__file__).parent / "package_data" / "plotly.min.js"
 
 SOURCES = {

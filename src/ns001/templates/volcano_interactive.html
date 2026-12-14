@@ -21,11 +21,14 @@ p { margin: 0 0 8px; max-width: 1080px; color: #333; }
 <body>
 <main>
 <h1>NS001 · Differential abundance, primary analysis (Figure 4a–c, interactive)</h1>
-<p>Three-condition proDA without imputation, on median-normalised data (common reference: the __NREF__ proteins
-measured in all 15 runs). q: Benjamini–Hochberg-adjusted p within each comparison, over all __NPROT__ proteins.
-Dashed lines: q = __Q__ and |log<sub>2</sub>FC| = __FC__. Coloured: significant, in the colour of the condition with
-the higher abundance. The two filters only show or hide proteins; fold changes and q-values do not change.
-Hover over a point for details; drag to zoom, double-click to reset.</p>
+<p>The <b>primary analysis</b>: common-reference normalisation (__NREF__ proteins quantified in all 15 runs) and one
+proDA model of WT, A and B. Each point is a protein: x, log<sub>2</sub> fold change, first condition over second; y,
+−log<sub>10</sub> q (Benjamini–Hochberg within each comparison, __NPROT__ proteins). Coloured points are significant
+(q &lt; __Q__, |log<sub>2</sub>FC| ≥ __FC__; dashed lines), in the colour of the more abundant condition.</p>
+<p>With both boxes ticked, only proteins meeting the reporting criteria are shown, so every coloured point is a finding.
+Unticking a box adds proteins that fail it (open circles, too few runs; open diamonds, biological exclusions); no
+statistic changes. Hover for values, drag to zoom, double-click to reset. The sensitivity analysis is in
+<i>analysis_comparison.html</i>.</p>
 <div class="controls">
   <label><input type="checkbox" id="cov" checked> Measured in ≥__MINRUNS__ of 5 runs of both conditions</label>
   <label><input type="checkbox" id="excl" checked> Hide biological exclusions</label>

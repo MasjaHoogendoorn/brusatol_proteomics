@@ -28,7 +28,7 @@ from matplotlib.patches import Patch, Rectangle
 from . import config as C, results as R, style as S
 
 ACS = {"Q8I0V8": "PF3D7_0401900", "Q7KQL7;Q9U8K3": "PF3D7_1479000", "O96230": "PF3D7_0215000"}
-ACS_FIGURE = ("Q8I0V8", "Q7KQL7;Q9U8K3")          # Figure 6
+ACS_FIGURE = ("Q8I0V8", "Q7KQL7;Q9U8K3")          # Figure 5
 
 
 def _minus(s):
@@ -83,8 +83,8 @@ def unusual_runs(scores):
 
 def within_condition_sd(d):
     """Per protein and condition, the SD (n - 1) of the normalised log2 intensity over the five
-    runs of the condition; proteins measured in all 15 runs, primary normalisation. Shown in the
-    methodological evaluation; quoted in the notebook (section 6)."""
+    runs of the condition; proteins measured in all 15 runs, primary normalisation. Quoted in the
+    notebook (section 04.2)."""
     m = d.norm[C.NORMALISATION].loc[d.complete]
     return pd.DataFrame({c: m[d.runs(c)].std(axis=1) for c in C.CONDITIONS})
 
@@ -506,19 +506,8 @@ def supplementary_figure1(d):
     return _volcano(d, filtered=False)
 
 
-# ------------------------------------------------------------------ Figure 5
-SHORT_DESCRIPTION = {
-    "Uncharacterized protein": "Uncharacterised protein",
-    "Steroid dehydrogenase, putative": "Steroid dehydrogenase, putative",
-    "Zinc finger protein, putative": "Zinc finger protein, putative",
-}
-
-
-def _short_description(text):
-    t = _first(text)
-    return SHORT_DESCRIPTION.get(t, t)
-
-
+# ------------------------------------------------------------------ patterns of the findings
+# (checked in checks.verify; the heatmap of these patterns is no longer part of the notebook)
 def zscores(d, protein_ids):
     """Normalised log2 intensity standardised per protein with the mean and SD (n - 1) of its
     measured runs only; missing measurements stay missing."""
@@ -553,133 +542,25 @@ def reporting_marks(d, ids):
     return marks
 
 
+# ------------------------------------------------------------------ Figure 5
 def figure5(d):
-    """The proteins retained as a finding in at least one comparison (rows aligned in both panels,
-    grouped by pattern: pattern_order). a row-standardised normalised log2 intensity in all 15 runs;
-    missing measurements light grey, hatched. b log2 fold change of three-condition proDA in all
-    three comparisons, written in each tile; * finding, \u2020 significant but insufficient coverage.
-    Separate palettes (style.ZSCORE_MAP, style.FOLD_CHANGE_MAP), a colour bar per panel."""
-    samples, cond = d.samples, d.condition_of
-    f = findings(d)
-    res = d.results.set_index(["protein_id", "comparison"])
-    ids, groups = pattern_order(d, f)
-    z = zscores(d, ids)
-    zmax = float(np.ceil(np.nanmax(np.abs(z.to_numpy())) * 2) / 2)
-    fc = pd.DataFrame({cn: [res.loc[(p, C.LABEL[cn])].log2fc for p in ids] for cn in C.CONTRASTS}, index=ids)
-    fcmax = float(np.ceil(np.abs(fc.to_numpy()).max()))
-    marks = reporting_marks(d, ids)
-    pos = S.run_axis(samples, cond, gap=0.4)
-    rows = np.arange(len(ids), dtype=float)
-    TILE = dict(edgecolor="white", lw=0.6)
-
-    # fixed layout in mm: identifiers | a (15 runs) | b (3 comparisons) | description; keys below
-    W, H = S.DOUBLE_COLUMN / S.MM, 56.5
-    left, a_w, gap, b_w, top, bottom = 18.0, 58.0, 8.0, 36.0, 11.0, 15.0
-    fig = plt.figure(figsize=(W * S.MM, H * S.MM))
-    fig.set_layout_engine("none")
-    hy = (H - top - bottom) / H
-    ax = fig.add_axes([left / W, bottom / H, a_w / W, hy])
-    axb = fig.add_axes([(left + a_w + gap) / W, bottom / H, b_w / W, hy])
-
-    # a: measured abundance
-    znorm = plt.Normalize(-zmax, zmax)
-    for ri, pid in zip(rows, ids):
-        for x, s in zip(pos, samples):
-            v = z.loc[pid, s]
-            if np.isnan(v):
-                ax.add_patch(Rectangle((x - 0.5, ri), 1, 1, facecolor=S.MISSING_GREY, lw=0))
-                ax.add_patch(Rectangle((x - 0.5, ri), 1, 1, fill=False, hatch="/////", edgecolor="#B4B4B4", lw=0))
-                ax.add_patch(Rectangle((x - 0.5, ri), 1, 1, fill=False, **TILE))
-            else:
-                ax.add_patch(Rectangle((x - 0.5, ri), 1, 1, facecolor=S.ZSCORE_MAP(znorm(v)), **TILE))
-    x0, x1 = pos[0] - 0.5, pos[-1] + 0.5
-    ax.set_xlim(x0, x1)
-    for c in C.CONDITIONS:                    # condition key above the columns
-        xs = pos[[samples.index(s) for s in d.runs(c)]]
-        ax.add_patch(Rectangle((xs.min() - 0.5 + 0.04, -0.5), xs.max() - xs.min() + 1 - 0.08, 0.26,
-                               color=S.CONDITION_COLOURS[c], lw=0, clip_on=False))
-        ax.text(xs.mean(), -0.62, c, ha="center", va="bottom", fontsize=S.TICK_FONT, clip_on=False)
-    ax.set_xticks(pos, [d.run_of[s] for s in samples], rotation=90, fontsize=S.SMALL_FONT)
-    ax.set_xlabel("MS run", fontsize=S.TICK_FONT, labelpad=1)
-    genes = [_first(res.loc[(p, "A vs WT")].gene_names) for p in ids]
-    ax.set_yticks(rows + 0.5, genes, fontsize=S.SMALL_FONT)
-
-    # b: model-estimated fold changes
-    fnorm = plt.Normalize(-fcmax, fcmax)
-    for ri, pid in zip(rows, ids):
-        for k, cn in enumerate(C.CONTRASTS):
-            v, m = fc.loc[pid, cn], marks[(pid, cn)]
-            axb.add_patch(Rectangle((k, ri), 1, 1, facecolor=S.FOLD_CHANGE_MAP(fnorm(v)), **TILE))
-            rgb = np.array(S.FOLD_CHANGE_MAP(fnorm(v))[:3])
-            dark = rgb @ [0.2126, 0.7152, 0.0722] < 0.33      # white text on dark tiles (relative luminance)
-            axb.text(k + 0.5, ri + 0.5, _minus(f"{v:+.2f}") + m, ha="center", va="center", fontsize=S.SMALL_FONT,
-                     color="white" if dark else "#1A1A1A", fontweight="bold" if m == "*" else "normal")
-    axb.set_xlim(0, 3)
-    for k, cn in enumerate(C.CONTRASTS):       # comparison headers on the baseline of a's condition labels
-        axb.text(k + 0.5, -0.62, C.LABEL[cn], ha="center", va="bottom", fontsize=S.TICK_FONT, clip_on=False)
-    axb.set_xticks([]); axb.set_yticks([])
-    for ri, pid in zip(rows, ids):
-        axb.text(3 + 2.5 / b_w * 3, ri + 0.5, _short_description(res.loc[(pid, "A vs WT")].description),
-                 ha="left", va="center", fontsize=S.SMALL_FONT, color=S.NOTE_GREY, clip_on=False)
-
-    for a_ in (ax, axb):
-        a_.set_ylim(rows[-1] + 1, 0)
-        a_.tick_params(length=0, pad=1.5)
-        for sp in a_.spines.values():
-            sp.set_visible(False)
-        for g in np.flatnonzero(np.diff(groups)) + 1:     # gaps between the pattern groups
-            a_.axhline(g, color="white", lw=2.4, zorder=3)
-    ax.set_title("Measured abundance", loc="left", fontsize=S.FONT, pad=14)
-    axb.set_title("Estimated log$_2$ fold change", loc="left", fontsize=S.FONT, pad=14, x=0.09)   # clear of the letter
-
-    # keys, on one baseline: a colour bar under each panel, the missing-value key and the marks
-    KEY_Y = 3.4
-    def bar(x_mm, w_mm, cmap, norm, ticks, labels, label):
-        cax = fig.add_axes([x_mm / W, KEY_Y / H, w_mm / W, 1.2 / H])
-        cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax, orientation="horizontal")
-        cb.set_ticks(ticks, labels=labels)
-        cb.outline.set_linewidth(0.3); cb.ax.tick_params(width=0.3, length=1.5, labelsize=S.SMALL_FONT, pad=1)
-        fig.text(x_mm / W, (KEY_Y + 2.0) / H, label, fontsize=S.SMALL_FONT, va="bottom")
-    bar(left, 26, S.ZSCORE_MAP, znorm, [-zmax, 0, zmax], [_minus(f"{-zmax:g}"), "0", f"+{zmax:g}"],
-        "Row z-score of log$_2$ intensity")
-    fig.legend(handles=[Patch(facecolor=S.MISSING_GREY, edgecolor="#B4B4B4", hatch="/////", lw=0,
-                              label="Not measured (not zero)")],
-               loc="center left", fontsize=S.SMALL_FONT, frameon=False,
-               bbox_to_anchor=((left + 31) / W, (KEY_Y + 0.6) / H), handlelength=1.4, handleheight=0.9,
-               borderaxespad=0, handletextpad=0.5)
-    bx = left + a_w + gap
-    bar(bx, b_w, S.FOLD_CHANGE_MAP, fnorm, [-fcmax, 0, fcmax], [_minus(f"{-fcmax:g}"), "0", f"+{fcmax:g}"],
-        "Estimated log$_2$ fold change (first / second condition)")
-    # marks key: one line directly under the tiles of b
-    fig.text(bx / W, (bottom - 2.2) / H, "* Meets all reporting criteria     \u2020 Significant, insufficient measurement coverage", fontsize=S.SMALL_FONT,
-             va="top", ha="left")
-    S.finish(fig, [(ax, "a"), (axb, "b")])
-
-    out = {"proteins": genes, "zmax": zmax, "fcmax": fcmax, "missing": int(z.isna().sum().sum()),
-           "n_findings": len(f),
-           "marks": {(g, cn): marks[(p, cn)] for g, p in zip(genes, ids) for cn in C.CONTRASTS},
-           "mean_z": {c: z[d.runs(c)].mean(axis=1).round(2).tolist() for c in C.CONDITIONS}}
-    return fig, out
-
-
-# ------------------------------------------------------------------ Figure 6
-def figure6(d):
     """The two A vs B acyl-CoA synthetase candidates in rows (PF3D7_0401900, PF3D7_1479000) and
-    two measurement types in columns: normalised log2 intensity of each measured run (short line:
-    mean of the measured runs; runs without a value are not drawn) and peptides quantified in
-    each run (0 drawn as an open circle). Runs in run order within WT, A and B. Shared scales per
-    column; the A vs B statistics of the primary analysis in each intensity panel."""
+    two measurement types in columns: normalised log2 intensity of each measured run (line: mean
+    of the measured runs; runs without a value are not drawn; n/5 runs measured) and peptides
+    quantified in each run (0 drawn as an open circle). Runs in run order within WT, A and B.
+    Shared scales per column; each row is titled with the protein; its A vs B result in the primary analysis is given in
+    the intensity panel."""
     ids = list(ACS_FIGURE)
     samples = d.samples
     vals = d.norm[C.NORMALISATION].loc[ids, samples]
     pep = d.peptides_per_run.loc[ids, samples]
     res = d.results.set_index(["protein_id", "comparison"])
-    lo, hi = np.floor(np.nanmin(vals.to_numpy()) - 0.5), np.ceil(np.nanmax(vals.to_numpy()) + 1.6)
+    lo, hi = np.floor(np.nanmin(vals.to_numpy()) - 0.8), np.ceil(np.nanmax(vals.to_numpy()) + 1.4)
     pep_top = int(np.ceil((pep.to_numpy().max() + 1) / 5) * 5)
     slot = np.linspace(-0.26, 0.26, 5)               # run order within a condition
-    fig, axs = plt.subplots(2, 2, figsize=(112 * S.MM, 80 * S.MM), sharex=True,
-                            gridspec_kw={"width_ratios": [1.15, 1]})
-    fig.get_layout_engine().set(rect=(0, 0, 1, 0.975), w_pad=0.03, h_pad=0.03, wspace=0.06, hspace=0.06)
+    fig, axs = plt.subplots(2, 2, figsize=(120 * S.MM, 88 * S.MM), sharex=True,
+                            gridspec_kw={"width_ratios": [1, 1]})
+    fig.get_layout_engine().set(rect=(0, 0, 1, 0.985), w_pad=0.04, h_pad=0.05, wspace=0.12, hspace=0.12)
     out = {}
     for i, pid in enumerate(ids):
         ax, axp = axs[i, 0], axs[i, 1]
@@ -693,7 +574,7 @@ def figure6(d):
             ax.scatter(x[m], y[m], s=S.POINT, color=col, edgecolor="white", lw=0.3, zorder=3)
             ax.plot([k - 0.34, k + 0.34], [np.nanmean(y)] * 2, color="#000000", lw=0.8, zorder=2,
                     solid_capstyle="butt")
-            ax.text(k, lo + 0.1, f"{int(m.sum())}/5", ha="center", va="bottom", fontsize=S.SMALL_FONT,
+            ax.text(k, lo + 0.12, f"{int(m.sum())}/5", ha="center", va="bottom", fontsize=S.SMALL_FONT,
                     color=S.NOTE_GREY)
             pc = p[rs].to_numpy()
             zero = pc == 0
@@ -701,11 +582,12 @@ def figure6(d):
             axp.scatter(x[zero], pc[zero], s=S.POINT * 0.8, facecolor="white", edgecolor=col, lw=0.8, zorder=3,
                         clip_on=False)
         r = res.loc[(pid, "A vs B")]
-        ax.text(0.03, 0.98, ACS[pid], transform=ax.transAxes, ha="left", va="top", fontsize=S.FONT,
-                fontweight="bold")
-        ax.text(0.03, 0.865, _minus(f"A vs B: log$_2$FC {r.log2fc:+.2f}, q = {R._q(r.qvalue)}")
-                + ("" if r.significant else " (n.s.)"), transform=ax.transAxes, ha="left", va="top",
-                fontsize=S.SMALL_FONT, color=S.NOTE_GREY)
+        stats = _minus(f"A vs B: log$_2$FC {r.log2fc:+.2f}, q = {R._q(r.qvalue)}") + ("" if r.significant else " (n.s.)")
+        ax.set_title(ACS[pid], loc="left", fontsize=S.FONT, fontweight="bold")
+        ax.text(0.03, 0.97, stats, transform=ax.transAxes, ha="left", va="top", fontsize=S.SMALL_FONT,
+                color=S.NOTE_GREY)
+        ax.set_ylabel("Normalised log$_2$ intensity")
+        axp.set_ylabel("Peptides quantified")
         ax.set_ylim(lo, hi); ax.yaxis.set_major_locator(plt.MultipleLocator(2))
         axp.set_ylim(-0.8, pep_top); axp.yaxis.set_major_locator(plt.MultipleLocator(5))
         out[ACS[pid]] = {"A_vs_B": (float(r.log2fc), float(r.qvalue), bool(r.significant)),
@@ -715,16 +597,16 @@ def figure6(d):
         ax.set_xlim(-0.55, 2.55)
         ax.set_xticks(range(3), C.CONDITIONS)
         ax.tick_params(axis="x", length=0)
-    axs[0, 0].set_title("Normalised log$_2$ intensity", loc="left", fontsize=S.FONT)    # column headers
-    axs[0, 1].set_title("Peptides quantified", loc="left", fontsize=S.FONT)
     S.legend_below(fig, S.condition_handles()
                    + [plt.Line2D([], [], color="#000000", lw=0.8, label="Mean of measured runs"),
                       plt.Line2D([], [], marker="o", ls="", ms=3.2, mfc="white", mec="#595959", mew=0.8,
                                  label="0 peptides")])
-    S.finish(fig, list(zip(axs.ravel(), "abcd")))
+    a, b, c, d_ = S.finish(fig, list(zip(axs.ravel(), "abcd")))
+    for left, right in ((a, b), (c, d_)):            # letters of a row on one line
+        right.set_y(left.get_position()[1]); right.set_va(left.get_va())
     return fig, out
 
 
 FIGURES = {"Figure1": figure1, "Figure2": figure2, "Figure3": figure3, "Figure4": figure4,
-           "Figure5": figure5, "Figure6": figure6}
+           "Figure5": figure5}
 SUPPLEMENTARY = {"Supplementary_Figure1": supplementary_figure1}

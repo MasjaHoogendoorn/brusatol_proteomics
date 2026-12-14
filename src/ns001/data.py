@@ -1,4 +1,4 @@
-"""Load the data and the model fits that the notebook, figures and evaluation use.
+"""Load the data and the model fits that the notebook, figures and analysis comparison use.
 Reads input/ and output/statistics/; fits nothing."""
 from __future__ import annotations
 

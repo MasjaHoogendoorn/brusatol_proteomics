@@ -62,14 +62,6 @@ POINT = 12                     # scatter marker area (pt²) for data points
 POINT_SMALL = 2                # background points
 RUN_GAP = 1.0                  # gap between the WT, A and B blocks on run axes, in run widths
 
-# Figure 5: one diverging family, slate indigo (below / negative) - warm white - terracotta
-# (above); hues kept away from the condition colours. Row z-scores of measured intensity (Figure 5a).
-ZSCORE_MAP = mcolors.LinearSegmentedColormap.from_list(
-    "zscore", ["#5F6399", "#ABAED3", "#F7F6F3", "#E8B5A8", "#BC6152"])
-# Fold changes (Figure 5b): muted lavender (negative) - white - eucalyptus (positive), distinct
-# from the z-score palette of panel a.
-FOLD_CHANGE_MAP = mcolors.LinearSegmentedColormap.from_list(
-    "fold_change", ["#65558D", "#9D91BC", "#D2CBE3", "#F7F7F7", "#C4DBD3", "#82B0A1", "#387B68"])
 # Differences between runs: light to dark blue-grey (sequential).
 SEQUENTIAL_MAP = mcolors.LinearSegmentedColormap.from_list(
     "runs", ["#F4F6F8", "#9DB4C8", "#3C5A75", "#13263A"])

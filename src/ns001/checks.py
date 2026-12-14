@@ -20,7 +20,7 @@ def verify(d) -> None:
     r = d.results
     x = r.set_index(["protein_id", "comparison"])
 
-    # ---- Part I, Figure 1: coverage and quality (input data)
+    # ---- 02, Figure 1: coverage and quality (input data)
     assert len(d.proteins) == 3582 and int(d.complete.sum()) == 2117
     per_run = d.detected.sum()
     assert {c: round(per_run[d.runs(c)].mean()) for c in C.CONDITIONS} == {"WT": 3266, "A": 2790, "B": 3267}
@@ -37,7 +37,7 @@ def verify(d) -> None:
     fx = r[r.comparison == "A vs WT"].set_index("protein_id").log2fc
     fy = r[r.comparison == "B vs WT"].set_index("protein_id").log2fc.reindex(fx.index)
 
-    # ---- Part II, Figure 2: sample profiles under both normalisations
+    # ---- 03.1, Figure 2: sample profiles under both normalisations
     shifts = pd.read_csv(C.STATISTICS / "normalisation_shifts.csv").set_index("sample")
     diff = (shifts.shift_common_reference - shifts.shift_all_proteins).rename(index=d.run_of)
     assert (round(diff["008"], 2), round(diff["010"], 2)) == (1.04, 0.54)
@@ -74,7 +74,7 @@ def verify(d) -> None:
     runs_csv = pd.read_csv(C.TABLES / "runs.csv", dtype={"run": str}).set_index("run")
     assert np.allclose(runs_csv.loc[run(si.index), "pc1_input"], si[0])   # all runs' scores are in the table
 
-    # ---- Part II, Figure 3: fold changes under both normalisations
+    # ---- 03.2, Figure 3: fold changes under both normalisations
     stats = {}
     for n in C.NORMALISATIONS:
         for cn in C.CONTRASTS:
@@ -104,7 +104,7 @@ def verify(d) -> None:
     assert (round(implied_a.median(), 2), round(implied_a.quantile(.25), 2), round(implied_a.quantile(.75), 2)) == (13.59, 13.55, 13.62)
     assert -1.1 < np.polyfit(only.x, only.y, 1)[0] < -0.8
 
-    # ---- Part III, section 5: model and reporting criteria
+    # ---- 04.1: model and reporting criteria
     assert int((r.drop_duplicates("protein_id").biological_exclusion != "").sum()) == 152
     v = d.norm[C.NORMALISATION].loc["Q7KQL7;Q9U8K3"]          # measured means vs the model's fold change
     assert round(float(v[d.runs("A")].mean() - v[d.runs("B")].mean()), 2) == -1.24
@@ -116,7 +116,7 @@ def verify(d) -> None:
     e6 = w[(w.contrast == "A_vs_B") & (w.protein_id == "Q8I0V8")].iloc[0]
     assert all(e6[f"status_{k}"] in (K.SIG_UP, K.SIG_DOWN) for k in K.ANALYSES)
 
-    # ---- Part III, Figure 4, Supplementary Figure 1, Table 1: differential abundance
+    # ---- 04.2-04.3, Figure 4, Supplementary Figure 1, Table 1: differential abundance
     s = counts(r)
     expect = {"significant": [13, 18, 10], "few measurements": [2, 8, 5], "well quantified": [11, 10, 5],
               "well quantified, higher in first condition": [1, 3, 2],
@@ -183,7 +183,7 @@ def verify(d) -> None:
     assert [round(se3[cn], 2) for cn in C.CONTRASTS] == [0.28, 0.27, 0.28]
     assert [round(sep[cn], 2) for cn in C.CONTRASTS] == [0.31, 0.29, 0.18]
 
-    # ---- Part IV, Figure 5: abundance patterns
+    # ---- patterns of the findings (no longer shown as a figure; the checks are kept)
     ids, groups = F.pattern_order(d, f)
     assert [gene[i] for i in ids] == ["PF3D7_0409500", "PF3D7_1102500", "PF3D7_0406200", "PF3D7_0215000",
                                       "PF3D7_0422000", "PF3D7_0927200", "PF3D7_0316200", "PF3D7_0401900"]
@@ -195,14 +195,14 @@ def verify(d) -> None:
     assert int(z.isna().sum().sum()) == 14 and int(z[d.runs("A")[2]].isna().sum()) == 5
     desc = d.proteins.description.loc[ids].str.split(";").str[0].value_counts()
     assert (desc["Uncharacterized protein"], desc["Acyl-CoA synthetase"]) == (3, 2)
-    marks = F.reporting_marks(d, ids)                     # Figure 5b: * findings, \u2020 significant but not retained
+    marks = F.reporting_marks(d, ids)                     # * findings, \u2020 significant but not retained
     assert {(p, C.LABEL[cn]) for (p, cn), m in marks.items() if m == "*"} == set(zip(f.protein_id, f.comparison))
     assert [(gene[p], cn) for (p, cn), m in marks.items() if m == "\u2020"] == [("PF3D7_0316200", "A_vs_B")]
     o = r[(r.protein_id == "O77393") & (r.comparison == "A vs B")].iloc[0]
     assert o.significant and not o.well_quantified and (o.runs_A, o.runs_B) == (3, 2)
     assert (round(o.log2fc, 2), round(o.qvalue, 3)) == (1.93, 0.046)
 
-    # ---- Part IV, Figure 6, Table 2: acyl-CoA synthetases
+    # ---- 05, Figure 5, Table 2: acyl-CoA synthetases
     acs = r[r.description.str.lower().str.contains("acyl[- ]coa synthetase", regex=True)]
     assert acs.protein_id.nunique() == 11
     assert int(acs.groupby("protein_id").significant.any().sum()) == 2       # PF3D7_0401900, PF3D7_0215000
@@ -240,7 +240,7 @@ def verify(d) -> None:
     e = pi.loc[("Q7KQL7;Q9U8K3", "A vs B")]
     assert (round(e.log2fc, 2), round(e.qvalue, 3), bool(e.significant)) == (-1.26, 0.019, True)
 
-    # ---- section 4 (consequences) and Figure 6: the all-protein normalisation (existing fits only)
+    # ---- 03.2 (consequences) and 04.2: the all-protein normalisation (existing fits only)
     t = d.three_condition
     old = result_table(t[t.normalisation == "all_proteins"], d.proteins, runs_measured(d.detected, d.meta),
                        exclusion_rules_matched(d.proteins, inputs.biological_exclusion_rules()))
@@ -255,3 +255,23 @@ def verify(d) -> None:
     assert (round(oq.log2fc, 2), round(oq.qvalue, 3)) == (-1.82, 0.017)
     se = t[t.contrast == "B_vs_WT"].groupby("normalisation").se.median().round(2)
     assert (se["all_proteins"], se["common_reference"]) == (0.31, 0.27)
+
+    # ---- statements added in the explanatory text (04 and 05)
+    assert len(r) == 3 * 3582 and r.qvalue.notna().all()              # q for every protein and comparison
+    assert round(0.05 * 3582) == 179 and round(-np.log10(0.05), 1) == 1.3
+    assert s["well quantified, biological exclusion"].tolist() == [4, 7, 4]
+    assert (s["significant"] - s["few measurements"] - s["well quantified, biological exclusion"]
+            == s["well quantified, not excluded"]).all()
+    e3 = x.loc[("Q7KQL7;Q9U8K3", "A vs B")]                            # PF3D7_1479000: same estimate, different SE
+    pw = d.pairwise[d.pairwise.normalisation == C.NORMALISATION].set_index(["protein_id", "contrast"])
+    assert (round(e3.se, 2), round(pw.loc[("Q7KQL7;Q9U8K3", "A_vs_B"), "se"], 2)) == (0.27, 0.16)
+    for fit, dof in ((d.three_condition, 12), (d.pairwise, 8)):      # residual degrees of freedom
+        f_ = fit[fit.normalisation == C.NORMALISATION]
+        assert f_.df.median() == dof
+    e7 = w[(w.contrast == "A_vs_B") & (w.protein_id == "Q7KQL7;Q9U8K3")].iloc[0]
+    assert [e7[f"status_{k}"] in (K.SIG_UP, K.SIG_DOWN) for k in K.ANALYSES] == [True, True, True, False, True, True]
+    assert gene["Q7KQL7;Q9U8K3"] == "PF3D7_1479000" and gene["O96230"] == "PF3D7_0215000" and gene["Q8I0V8"] == "PF3D7_0401900"
+
+    # the figures drawn above were only needed for their numbers: do not display them here
+    import matplotlib.pyplot as plt
+    plt.close("all")

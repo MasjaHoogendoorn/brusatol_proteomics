@@ -1,4 +1,4 @@
-"""Data for the analysis comparison page (output/methodological_evaluation/analysis_comparison.html).
+"""Data for the analysis comparison page (output/supplementary/analysis_comparison.html).
 
 Six analyses of the same 3,582 protein groups and 15 runs, in a 3 × 2 grid:
 

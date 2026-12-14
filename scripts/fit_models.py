@@ -14,7 +14,7 @@ Writes:
   proda_*_priors.tsv, software_versions.txt, proda_*.log
 
 The primary analysis is proda_three_condition.tsv.gz with normalisation = common_reference.
-The other fits are used only in the methodological evaluation. The two limma result files
+The other fits are used only in the analysis comparison. The two limma result files
 in output/statistics/ are not made here (see README.md).
 """
 from __future__ import annotations
