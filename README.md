@@ -29,9 +29,12 @@ change or q-value.
 | To | open |
 |---|---|
 | read the analysis | the notebook `NS001_brusatol.ipynb` |
-| compare a protein across six analyses | `output/supplementary/analysis_comparison.html` |
 | explore the primary results | `output/figures/volcano_interactive.html` |
 | find exact numbers | `output/tables/differential_abundance.csv` (Table S[...]) |
+| compare a protein across six analyses (supplementary) | `output/supplementary/analysis_comparison.html` |
+
+The notebook in the repository is stored without its figures and tables. Run it locally, or
+open the copy shared with `output/`, to see them.
 
 ## Software
 
@@ -54,10 +57,17 @@ modifies `input/`.
 
 ## Running the analysis
 
+Open the notebook in Jupyter and run all cells from top to bottom, or run it from the command
+line:
+
 ```bash
-python scripts/run_notebook.py                # the notebook: figures, tables, interactive volcano
-python scripts/build_analysis_comparison.py   # analysis_comparison.html
+jupyter lab NS001_brusatol.ipynb
+python scripts/run_notebook.py                # the same, without opening Jupyter
+python scripts/build_analysis_comparison.py   # output/supplementary/analysis_comparison.html
 ```
+
+Every setting (file paths, thresholds, conditions, normalisation) is in `src/ns001/config.py`,
+which the notebook and the scripts share; the notebook's section 01 shows them.
 
 The model fits are already stored in `output/statistics/`. `python scripts/fit_models.py`
 refits them (about 5 min) and reproduces the stored files exactly. The two
@@ -84,10 +94,20 @@ quantified` and an empty `biological_exclusion`.
 
 ```
 src/ns001/config.py           file locations and every setting
+src/ns001/inputs.py, data.py  read input/ and the stored fits in output/statistics/
 src/ns001/normalisation.py    the two median normalisations
 src/ns001/proda.py, R/proda.R the proDA models
 src/ns001/results.py          reporting criteria and result tables
 src/ns001/figures.py          every figure; style.py holds the figure style
 src/ns001/checks.py           checks every number quoted in the notebook
-scripts/                      the commands above
+src/ns001/interactive.py      the interactive volcano page
+src/ns001/comparison.py       the analysis comparison page
+src/ns001/templates/          HTML templates of the two interactive pages
+
+scripts/run_notebook.py                 run the notebook and save it
+scripts/make_figures_and_tables.py      figures and tables without the notebook
+scripts/build_analysis_comparison.py    the analysis comparison page
+scripts/fit_models.py                   normalise and refit proDA
+scripts/fit_limma_with_imputation.py    re-run the Biozentrum's limma analysis (frozen files)
+scripts/check_html.py                   check both interactive pages against the statistics
 ```
