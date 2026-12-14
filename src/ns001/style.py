@@ -38,7 +38,8 @@ OKABE_ITO = {
 
 # The colour of each condition, used in every figure and in the comparison page.
 CONDITION_ORDER = ("WT", "A", "B")
-CONDITION_COLOURS = {"WT": OKABE_ITO["green"], "A": OKABE_ITO["blue"], "B": OKABE_ITO["orange"]}
+#CONDITION_COLOURS = {"WT": OKABE_ITO["green"], "A": OKABE_ITO["blue"], "B": OKABE_ITO["orange"]}
+CONDITION_COLOURS = {"WT": "#262790", "A": "#12615D", "B": "#57268B"}
 
 MM = 1 / 25.4
 SINGLE_COLUMN = 89 * MM        # inches

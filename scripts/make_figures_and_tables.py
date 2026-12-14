@@ -5,7 +5,7 @@ Reads input/ and output/statistics/ (fits nothing) and writes the same files as
 NS001_brusatol.ipynb:
   output/figures/Figure1-6                    PDF, SVG, EPS and 600 dpi PNG
   output/supplementary/Supplementary_Figure1  the same formats
-  output/figures/volcano_interactive.html     Figure 4a-c as an interactive page
+  output/figures/volcano_interactive.html     Figure 4 as an interactive page
   output/tables/*.csv        see README.md
 
     python scripts/make_figures_and_tables.py

@@ -20,7 +20,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from ns001 import comparison as K, config as C, data  # noqa: E402
+from ns001 import comparison as K, config as C, data, figures as F  # noqa: E402
 
 VOLCANO = C.FIGURES / "volcano_interactive.html"
 COMPARISON = C.SUPPLEMENTARY / "analysis_comparison.html"
@@ -51,24 +51,27 @@ def check_volcano(d) -> None:
     views = [{"cov": True, "excl": True, "find": ""}, {"cov": False, "excl": False, "find": ""},
              {"cov": True, "excl": False, "find": ""}, {"cov": True, "excl": True, "find": "PF3D7_0401900"}]
     res = run(VOLCANO, views)
+    tables = F.design_table(d)                      # row 1 three-condition (primary), row 2 pairwise
     for v, r in zip(views, res):
-        for j, cn in enumerate(C.CONTRASTS):
-            t = d.results[d.results.comparison == C.LABEL[cn]]
-            keep = np.ones(len(t), bool)
-            if v["cov"]:
-                keep &= t.well_quantified.to_numpy()
-            if v["excl"]:
-                keep &= (t.biological_exclusion == "").to_numpy()
-            t = t[keep]
-            x, y = points(r, "x" if j == 0 else f"x{j + 1}")
-            assert same(x, t.log2fc.to_numpy(), 1e-4), (v, cn, "log2FC")
-            assert same(y, -np.log10(t.qvalue.to_numpy()), 1e-4), (v, cn, "q")
-            label = f"{len(t):,} proteins, {int(t.significant.sum())} significant"
-            assert label in r["annotations"], (v, cn, label, r["annotations"])
+        for i, tab in enumerate(tables.values()):
+            for j, cn in enumerate(C.CONTRASTS):
+                t = tab[tab.comparison == C.LABEL[cn]]
+                keep = np.ones(len(t), bool)
+                if v["cov"]:
+                    keep &= t.well_quantified.to_numpy(bool)
+                if v["excl"]:
+                    keep &= (t.biological_exclusion == "").to_numpy()
+                t = t[keep]
+                n = 3 * i + j
+                x, y = points(r, "x" if n == 0 else f"x{n + 1}")
+                assert same(x, t.log2fc.to_numpy(), 1e-4), (v, i, cn, "log2FC")
+                assert same(y, -np.log10(t.qvalue.to_numpy()), 1e-4), (v, i, cn, "q")
+                label = f"{len(t):,} proteins, {int(t.significant.sum())} significant"
+                assert label in r["annotations"], (v, i, cn, label, r["annotations"])
         if v["find"]:
             assert all(h == ["PF3D7_0401900"] for h in r["highlight"]), r["highlight"]
         assert all("<b>" in t["hover"][0] for t in r["traces"] if t["hover"])
-    print("volcano_interactive.html: points, counts, filters and search match the primary analysis")
+    print("volcano_interactive.html: points, counts, filters and search match both proDA designs (Figure 4)")
 
 
 def check_comparison(d) -> None:

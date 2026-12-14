@@ -29,7 +29,7 @@ change or q-value.
 | To | open |
 |---|---|
 | read the analysis | the notebook `NS001_brusatol.ipynb` |
-| explore the primary results | `output/figures/volcano_interactive.html` |
+| explore Figure 4 (both proDA designs) | `output/figures/volcano_interactive.html` |
 | find exact numbers | `output/tables/differential_abundance.csv` (Table S[...]) |
 | compare a protein across six analyses (supplementary) | `output/supplementary/analysis_comparison.html` |
 
